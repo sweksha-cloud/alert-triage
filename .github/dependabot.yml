@@ -2,6 +2,7 @@ version: 2
 updates:
   - package-ecosystem: pip
     directory: /
+    versioning-strategy: increase-if-necessary
     schedule: {interval: weekly}
     cooldown: {default-days: 7}   # skip brand-new releases, in case one is malicious
   - package-ecosystem: github-actions
@@ -10,5 +11,7 @@ updates:
     cooldown: {default-days: 7}
   - package-ecosystem: docker
     directory: /
+    ignore:   # a new Python version is a decision, not an update
+      - {dependency-name: python, update-types: [version-update:semver-major, version-update:semver-minor]}
     schedule: {interval: weekly}
     cooldown: {default-days: 7}

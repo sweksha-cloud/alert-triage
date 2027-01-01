@@ -43,4 +43,6 @@ jobs:
         env: {TEST_DATABASE_URL: "postgresql://postgres:test@localhost:5432/postgres"}
       - name: Alert rules do what they say
         run: docker run --rm --entrypoint promtool -v "$PWD/deploy/monitoring:/w:ro" -w /w prom/prometheus:v3.17.0 test rules rules_test.yaml
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with: {terraform_version: "1.17.2", terraform_wrapper: false}
       - run: terraform fmt -check -recursive deploy/terraform
