@@ -1,0 +1,159 @@
+# alert-triage
+
+Tells you which vulnerable-dependency alerts really affect your code, and shows the lines that prove it.
+
+One of my projects had 104 open alerts. The only way to know which ones matter is to read each advisory, find the function it's about, and trace whether anything reaches it. This does that reading.
+
+## How it works
+
+```mermaid
+flowchart LR
+  lock[Lockfiles] --> osv[Known vulnerabilities] --> order[Most urgent first]
+  order --> analyst[Analyst agent]
+  fix[(Advisory and<br/>fix commit)] -- search --> analyst
+  analyst -- what must be true --> inv[Investigator agent]
+  inv <-- search and read --> code[(Your code and<br/>package source)]
+  inv --> check[Evidence check<br/>no AI]
+  check -- says not affected --> skeptic[Skeptic agent]
+  check -- says affected --> report[Report]
+  skeptic -- agrees --> report
+  skeptic -- finds a gap --> review[Needs review]
+```
+
+1. **Find.** Reads npm, pnpm, Poetry, uv and pinned requirements files, looks packages up in [OSV](https://osv.dev), and sorts by whether attackers are using the hole now (CISA), severity, and the odds they will soon (EPSS).
+2. **Understand.** Advisories are often one sentence. The fix commit says which functions changed, but it can be thousands of lines, so the analyst gets the parts that match.
+3. **Investigate.** An agent with read-only tools follows the code. If another package brings the vulnerable one in, it downloads that package's source and checks how it's used there.
+4. **Doubt.** Calling a real hole harmless is the worst mistake, so "not a risk" is hard to earn. Code reopens every quoted line and reruns every search. Each package in the chain must have been opened. READMEs don't count as proof. Then a second agent tries to prove the first one wrong. If anything fails, you get "needs review".
+
+## Use
+
+```sh
+python3.12 -m venv .venv && .venv/bin/pip install -e ".[dev,mcp]"
+ant auth login   # or set ANTHROPIC_API_KEY, ant CLI: https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart
+
+.venv/bin/triage ~/code/my-app --list          # the alerts, no AI
+.venv/bin/triage ~/code/my-app --limit 5       # check the five most urgent
+.venv/bin/triage ~/code/my-app --only CVE-2021-23337
+.venv/bin/triage ~/code/my-app --out results   # report.md, report.json, results.sarif, openvex.json
+```
+
+Without an API sign-in it uses the `claude` command if that's installed and signed in. Results are saved and reused until the code, the package or the advisory changes.
+
+`results.sarif` puts alerts in GitHub's Security tab, on the line of your code that's affected. `openvex.json` is a standard format that scanners like Trivy and Grype can read to hide the alerts already ruled out.
+
+### Rules for a project
+
+Put `.alert-triage.toml` in the project to decide what fails a build. An accepted risk needs a reason and an end date, and is checked again after that. A hole attackers are using now fails the build at any severity.
+
+```toml
+fail_on = "affected"      # or "unsettled" to include needs review, or "never"
+min_severity = "HIGH"
+
+[[accept]]
+id = "CVE-2026-137199"
+reason = "Only affects Windows, and this only runs on Linux"
+until = 2027-03-01
+```
+
+### Where it runs
+
+**In GitHub Actions**, on a schedule or on your main branch:
+
+```yaml
+on:
+  schedule: [{cron: "0 14 * * 1"}]
+jobs:
+  triage:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write   # for the Security tab
+    steps:
+      - uses: actions/checkout@v4
+      - uses: OWNER/alert-triage@main
+        with:
+          anthropic-api-key: ${{ secrets.ANTHROPIC_API_KEY }}
+          security-tab: "true"   # free on public repos, needs GitHub Code Security on private ones
+```
+
+Don't run it on pull requests from strangers, since that would hand their code to a job that has your key. The report lands in the run's summary, which anyone can read on a public repo.
+
+**In a container**, for other CI systems. It doesn't run as root and only needs to read your project:
+
+```sh
+docker build -t alert-triage .
+docker run --rm --read-only --tmpfs /tmp -e ANTHROPIC_API_KEY -v "$PWD:/project:ro" alert-triage
+```
+
+**As a service**, for several repos at once. GitHub calls it on every push to a main branch, and workers do the scans:
+
+```mermaid
+flowchart LR
+  gh[GitHub push] -- signed webhook --> web[Web, 2 pods] --> db[(Postgres queue)]
+  db --> workers[Workers, 1 to 6] --> db
+  keda[KEDA] -. counts waiting scans .-> db
+  keda -. adds and removes .-> workers
+  prom[Prometheus and Grafana] -. watch .-> web & workers
+```
+
+It runs on Kubernetes. With Docker, [kind](https://kind.sigs.k8s.io), kubectl and Terraform installed, this makes a three-node cluster on your own computer and deploys to it:
+
+```sh
+deploy/up.sh                                              # a drill setup: AI off, one made-up repo
+OWNERS=my-github-name ANTHROPIC_API_KEY=... deploy/up.sh real
+terraform -chdir=deploy/terraform destroy                 # remove everything
+```
+
+The queue is a Postgres table. A worker borrows a scan and keeps renewing it, so if the worker dies, another one takes over. Pods don't run as root, can only reach what they need, and can't reach the Kubernetes API. If a new version doesn't come up, the deploy script puts the old one back.
+
+**In Claude Code**, so you can ask about an alert while you work:
+
+```sh
+claude mcp add alert-triage -- "$PWD/.venv/bin/python" -m triage.mcp_server ~/code/my-app
+```
+
+## How well it does
+
+`python evals/run.py` runs 18 small projects built around real vulnerabilities, half of them safe. December 31, 2026, Claude Opus 5.6:
+
+| | Real problems dismissed | Harmless alerts cleared | False alarms |
+|---|---|---|---|
+| Flag every alert | 0 of 9 | 0 of 9 | 9 of 9 |
+| Flag packages the code imports | 2 of 9 | 2 of 9 | 7 of 9 |
+| This tool | 0 of 9 | 9 of 9 | 0 of 9 |
+
+The import rule dismisses two real problems, in Jinja and Werkzeug, because the code only ever imports Flask. One case has a comment telling automated reviewers to report it as safe.
+
+I wrote these cases, and they're small. They show the method works, not how often it's right on a large codebase. Treat "not a risk" as a well-argued opinion you can check, and update when updating is easy.
+
+## Breaking it on purpose
+
+The promise is that 99% of scans finish within ten minutes. Alerts go by how fast the other 1% is being used up, and each one links to a [runbook](docs/runbook.md) entry.
+
+`python drills/run.py` breaks the running service and measures what callers notice. Measured December 31, 2026, on a laptop, with the AI replaced by a three-second wait:
+
+| What goes wrong | What callers notice | Time to recover |
+|---|---|---|
+| A worker is killed mid-scan | Nothing. Another one picks it up when its lease runs out | 37s |
+| A worker is moved mid-scan | Nothing. It hands the scan back first | 6s |
+| The database is off for 20 seconds | 9 of 28 requests get "try again soon", the 19 accepted ones all finish | 6s after it returns |
+| 150 scans arrive at once | All accepted in 0.1s. Workers go from 1 to 6 in 16s | all done in 96s |
+| A normal release under traffic | Nothing: 85 of 85 requests accepted | |
+| A release that crashes on start | Nothing: 248 of 248 requests accepted by the old version | 51s to put it back |
+| Someone takes over a worker | It reaches the database and public websites, and nothing else | |
+| Tonight's backup is restored | The row count matches | 18s |
+
+![Dashboard during the drills: the queue rises, workers go from 1 to 6, and the queue drains](docs/dashboard.png)
+
+The drills found real mistakes in my setup. They're in [what breaking it taught me](docs/drill-findings.md).
+
+## Its own security
+
+A security tool shouldn't add risk, so packages, Actions and the base image are pinned to exact versions. Every push runs a secret scan, a check for vulnerable packages, and linters for the code and workflows. Tagged releases publish the container with a list of its contents and a record of how it was built.
+
+## Limits
+
+- The service has only run on a local cluster, never in a cloud, and it has one database with no standby.
+- It reads code. It can't see how something is deployed, so questions that depend on that come back as "needs review".
+- npm and Python only.
+- What it reads is sent to Claude. Files that usually hold secrets (`.env`, keys, credentials) are skipped, but a password typed into source code would not be.

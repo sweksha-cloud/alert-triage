@@ -1,0 +1,6 @@
+*
+!triage
+!pyproject.toml
+!requirements*.txt
+!README.md
+**/__pycache__

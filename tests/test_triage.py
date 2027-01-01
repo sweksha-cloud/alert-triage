@@ -1,0 +1,277 @@
+import json
+from datetime import date
+from types import SimpleNamespace as Obj
+
+import pytest
+
+from triage import agents, alerts, cli, code, deps, knowledge, llm, net, report
+from triage.policy import Policy
+
+NOTES = {"vulnerable_parts": ["risky"], "conditions": ["risky gets outside input"], "safe_when": [], "search_for": ["risky"]}
+
+
+@pytest.fixture(autouse=True)
+def offline(monkeypatch):
+    def refuse(*args, **kwargs):
+        raise AssertionError("tests must not use the network")
+    monkeypatch.setattr(net, "get", refuse)
+
+
+# ---------- lockfiles ----------
+
+def test_package_lock_finds_nested_versions_and_parents():
+    lock = {"packages": {"": {"dependencies": {"a": "1", "b": "1"}, "devDependencies": {"t": "1"}},
+                         "node_modules/a": {"version": "1.0.0", "dependencies": {"b": "2"}},
+                         "node_modules/a/node_modules/b": {"version": "2.0.0"},
+                         "node_modules/b": {"version": "1.0.0"},
+                         "node_modules/t": {"version": "1.0.0", "dev": True}}}
+    found = {(p.name, p.version): p for p in deps.package_lock(json.dumps(lock), "x")}
+    assert found[("b", "2.0.0")].parents == {"a"} and not found[("b", "2.0.0")].direct
+    assert found[("b", "1.0.0")].direct and not found[("b", "1.0.0")].parents
+    assert found[("t", "1.0.0")].dev and not found[("a", "1.0.0")].dev
+
+
+def test_pnpm_lock_marks_shared_packages_as_not_dev():
+    lock = """
+lockfileVersion: '9.0'
+importers:
+  .:
+    dependencies: {'@s/web': {specifier: ^1, version: 1.0.0(react@18.0.0)}}
+    devDependencies: {tester: {specifier: ^1, version: 1.0.0}}
+snapshots:
+  '@s/web@1.0.0(react@18.0.0)': {dependencies: {shared: 1.0.0}}
+  tester@1.0.0: {dependencies: {shared: 1.0.0, only-test: 1.0.0}}
+  shared@1.0.0: {}
+  only-test@1.0.0: {}
+"""
+    found = {p.name: p for p in deps.pnpm_lock(lock, "x")}
+    assert found["@s/web"].direct and not found["shared"].dev and found["only-test"].dev
+    assert found["shared"].parents == {"@s/web", "tester"}
+
+
+def test_python_lock():
+    lock = """
+[[package]]
+name = "app"
+version = "0"
+source = {virtual = "."}
+dependencies = [{name = "Flask"}]
+[[package]]
+name = "flask"
+version = "3.0.2"
+dependencies = [{name = "werkzeug"}]
+[[package]]
+name = "werkzeug"
+version = "3.0.2"
+"""
+    found = {p.name: p for p in deps.python_lock(lock, "x")}
+    assert set(found) == {"flask", "werkzeug"} and found["flask"].direct and found["werkzeug"].parents == {"flask"}
+
+
+def test_unpinned_requirements_are_reported(monkeypatch):
+    monkeypatch.setattr(net, "get_json", lambda url, **k: {"info": {"requires_dist": ["b>=1", "c; extra == 'x'"]}} if "/a/" in url else None)
+    found, loose = deps.requirements("a==1.0 # main\nB==2.0 \\\n  --hash=sha256:abc\nc==1.0\nd>=3\n-r other.txt\n", "requirements.txt")
+    found = {p.name: p for p in found}
+    assert loose == ["d"] and found["b"].parents == {"a"} and not found["c"].parents
+
+
+def test_next_fixed_version_is_picked():
+    advisory = {"affected": [{"package": {"name": "x"}, "ranges": [{"type": "SEMVER", "events": [{"introduced": "0"}, {"fixed": "1.9.2"}]},
+                                                                    {"type": "SEMVER", "events": [{"introduced": "2"}, {"fixed": "2.10.0"}]}]}]}
+    assert alerts.fixed_version(advisory, deps.Package("npm", "x", "2.9.0", "l")) == "2.10.0"
+
+
+# ---------- reading code ----------
+
+def test_secrets_and_outside_links_are_never_read(tmp_path):
+    (tmp_path / "outside.txt").write_text("private")
+    root = tmp_path / "project"
+    root.mkdir()
+    for name in (".env", ".env.local", "server.pem", "credentials.json"):
+        (root / name).write_text("secret")
+    (root / "app.py").write_text("import yaml\n")
+    (root / "link.txt").symlink_to(tmp_path / "outside.txt")
+    (root / "notes.txt").symlink_to(root / ".env")
+    assert set(code.Project(root).files) == {"app.py"}
+    assert agents.Tools(code.Project(root)).run("read_project", {"path": "../outside.txt", "start": 1}).startswith("No such file")
+
+
+def test_imports_are_found_in_different_styles(tmp_path):
+    (tmp_path / "a.js").write_text("const x = require('lodash/template')\nimport { y } from \"lodash\"\nconst z = await import('lodash')\nrequire('lodash-es')\n")
+    hits, _ = code.Project(tmp_path).imports(deps.Package("npm", "lodash", "4", "l"))
+    assert [h[1] for h in hits] == [1, 2, 3]
+
+
+# ---------- knowledge ----------
+
+def test_long_patches_are_searched(monkeypatch):
+    noise = "".join(f"diff --git a/docs/page{i}.py b/docs/page{i}.py\n@@ -1 +1 @@\n-colour {i}\n+color {i}\n" for i in range(60))
+    patch = noise + "diff --git a/lib/loader.py b/lib/loader.py\n@@ -5 +5 @@\n-def full_load(stream):\n+def full_load(stream, safe=True):\n"
+    monkeypatch.setattr(net, "get", lambda url, **k: patch.encode())
+    advisory = {"summary": "Unsafe fullLoad", "details": "Loading a stream is unsafe.", "references": [{"url": "https://github.com/a/b/commit/abcdef1"}]}
+    found = knowledge.relevant(advisory, k=3)
+    assert found[0]["source"] == "advisory" and any("loader.py" in p["source"] for p in found) and len(found) == 4
+
+
+# ---------- the checks around the agents ----------
+
+class Script:
+    """Stands in for the AI with a prepared investigation and skeptic."""
+
+    def __init__(self, claim, second=None, visits=()):
+        self.claim, self.second, self.visits = claim, second, visits
+
+    def ask(self, system, user, schema):
+        return NOTES
+
+    def work(self, system, user, tools, run, steps):
+        if "colleague" in system:
+            return self.second
+        for name in self.visits:
+            run("search_package", {"package": name, "pattern": "x", "path_contains": ""})
+        return self.claim
+
+
+def setup(tmp_path, monkeypatch, parents=()):
+    (tmp_path / "app.py").write_text("import thing\n\nthing.safe(1)\n")
+    package = deps.Package("PyPI", "thing", "1.0", "l", direct=not parents, parents=set(parents))
+    monkeypatch.setattr(code, "download", lambda p: {"thing/__init__.py": "def risky(): pass\ndef safe(x): pass\n"})
+    monkeypatch.setattr(knowledge, "relevant", lambda advisory: [])
+    project = code.Project(tmp_path, [package, *(deps.Package("PyPI", n, "1", "l") for n in parents)])
+    return alerts.Alert("GHSA-x", package, {"summary": "s"}, "HIGH", "1.1"), project
+
+
+def claim(verdict="not_affected", evidence=None, reason="vulnerable_code_not_in_execute_path"):
+    absent = {"kind": "project_has_no_match", "package": "", "path": "", "line": 0, "text": r"\brisky\b", "shows": "never called"}
+    return {"verdict": verdict, "reason": reason, "why": "w", "evidence": [absent] if evidence is None else evidence}
+
+
+def line(text, number=3, path="app.py"):
+    return {"kind": "project_line", "package": "", "path": path, "line": number, "text": text, "shows": "s"}
+
+
+AGREE, OBJECT = {"holds": True, "gap": ""}, {"holds": False, "gap": "used in config"}
+
+
+def test_not_affected_needs_proof_and_a_skeptic_who_agrees(tmp_path, monkeypatch):
+    alert, project = setup(tmp_path, monkeypatch)
+    assert agents.triage(Script(claim(), AGREE), alert, project).verdict == "not_affected"
+    for script in (Script(claim(), OBJECT), Script(claim(), None), Script(claim(evidence=[]), AGREE), Script(claim(reason=""), AGREE), Script(None),
+                   Script(claim(evidence=[line("thing.risky(1)")]), AGREE)):
+        assert agents.triage(script, alert, project).verdict == "needs_review"
+
+
+def test_a_readme_is_not_proof(tmp_path, monkeypatch):
+    (tmp_path / "README.md").write_text("We never call risky functions.\n")
+    alert, project = setup(tmp_path, monkeypatch)
+    said = claim(evidence=[line("We never call risky functions.", 1, "README.md")])
+    assert agents.triage(Script(said, AGREE), alert, project).verdict == "needs_review"
+
+
+def test_absence_is_searched_again(tmp_path, monkeypatch):
+    alert, project = setup(tmp_path, monkeypatch)
+    wrong = {"kind": "project_has_no_match", "package": "", "path": "", "line": 0, "text": r"thing\.", "shows": "unused"}
+    assert agents.triage(Script(claim(evidence=[wrong]), AGREE), alert, project).verdict == "needs_review"
+
+
+def test_packages_that_bring_it_in_must_be_opened(tmp_path, monkeypatch):
+    alert, project = setup(tmp_path, monkeypatch, parents=["web", "jobs"])
+    missed = agents.triage(Script(claim(), AGREE, visits=["web"]), alert, project)
+    assert missed.verdict == "needs_review" and "jobs" in missed.problems[0]
+    assert agents.triage(Script(claim(), AGREE, visits=["web", "jobs"]), alert, project).verdict == "not_affected"
+
+
+def test_affected_needs_a_real_line(tmp_path, monkeypatch):
+    alert, project = setup(tmp_path, monkeypatch)
+    assert agents.triage(Script(claim("affected", [line("thing.safe(1)")])), alert, project).verdict == "affected"
+    assert agents.triage(Script(claim("affected", [line("thing.risky(1)")])), alert, project).verdict == "needs_review"
+
+
+def test_ai_failure_never_clears_an_alert(tmp_path, monkeypatch):
+    alert, project = setup(tmp_path, monkeypatch)
+    ai = Script(claim())
+    ai.ask = lambda *a: (_ for _ in ()).throw(llm.AIError("down"))
+    assert agents.triage(ai, alert, project).verdict == "needs_review"
+
+
+# ---------- talking to Claude ----------
+
+def block(**k):
+    return Obj(**k)
+
+
+def test_api_loop_runs_tools_and_returns_the_finish_call():
+    usage = Obj(input_tokens=1, output_tokens=1)
+    replies = [Obj(stop_reason="tool_use", usage=usage, content=[block(type="tool_use", id="1", name="search_project", input={"pattern": "a"}),
+                                                                block(type="tool_use", id="2", name="search_project", input={"pattern": "b"})]),
+               Obj(stop_reason="tool_use", usage=usage, content=[block(type="tool_use", id="3", name="finish", input={"holds": True})])]
+    sent = []
+    api = llm.API.__new__(llm.API)
+    api.model, api.effort, api.used = "m", "medium", [0, 0, 0]
+    api.client = Obj(beta=Obj(messages=Obj(create=lambda **k: (sent.append([*k["messages"]]), replies.pop(0))[1])))
+    tools = {"search_project": agents.LOOK["search_project"], "finish": agents.tool("f", holds={"type": "boolean"})}
+    assert api.work("s", "u", tools, lambda name, given: given["pattern"], 5) == {"holds": True}
+    assert [r["content"] for r in sent[1][2]["content"]] == ["a", "b"] and api.used[0] == 2
+
+
+def test_command_loop_recovers_from_bad_input():
+    replies = [{"calls": [{"tool": "search_project", "input": "not json"}]}, {"calls": [{"tool": "finish", "input": '{"holds": false}'}]}]
+    logs, ai = [], llm.ClaudeCommand("m", "medium")
+    ai.ask = lambda system, user, schema: (logs.append(user), replies.pop(0))[1]
+    tools = {"search_project": agents.LOOK["search_project"], "finish": agents.tool("f", holds={"type": "boolean"})}
+    assert ai.work("s", "u", tools, lambda *a: "", 5) == {"holds": False} and "wasn't valid" in logs[1]
+
+
+# ---------- reports ----------
+
+def test_reports(tmp_path, monkeypatch):
+    alert, project = setup(tmp_path, monkeypatch)
+    alert.advisory["summary"] = "<img src=x> @someone"
+    result = agents.triage(Script(claim(), AGREE), alert, project)
+    rows = report.rows([(alert, result)])
+    text = report.markdown(rows)
+    assert "1 not a risk here" in text and "<img" not in text and "@someone" not in text
+    statement = report.openvex(rows)["statements"][0]
+    assert statement["status"] == "not_affected" and statement["justification"] in agents.REASONS
+    assert statement["products"] == [{"@id": "pkg:pypi/thing@1.0"}]
+
+
+def test_sarif_points_at_the_code_and_leaves_out_harmless_alerts(tmp_path, monkeypatch):
+    alert, project = setup(tmp_path, monkeypatch)
+    real = report.rows([(alert, agents.triage(Script(claim("affected", [line("thing.safe(1)")])), alert, project))])
+    fine = report.rows([(alert, agents.triage(Script(claim(), AGREE), alert, project))])
+    run = report.sarif(real + fine)["runs"][0]
+    assert len(run["results"]) == 1 and run["results"][0]["level"] == "error"
+    assert run["results"][0]["locations"][0]["physicalLocation"] == {"artifactLocation": {"uri": "app.py"}, "region": {"startLine": 3}}
+
+
+# ---------- policy ----------
+
+RISK = {"id": "GHSA-x", "reason": "internal tool", "until": date(2027, 1, 31)}
+
+
+def test_accepted_risks_expire():
+    alert = alerts.Alert("GHSA-x", deps.Package("npm", "p", "1", "l"), {}, "HIGH")
+    assert Policy({"accept": [RISK]}, date(2027, 1, 31)).acceptance(alert)
+    late = Policy({"accept": [RISK]}, date(2027, 2, 1))
+    assert late.acceptance(alert) is None and late.expired() == ["GHSA-X"]
+
+
+@pytest.mark.parametrize("data", [{"accept": [{**RISK, "reason": " "}]}, {"accept": [{"id": "GHSA-x", "reason": "r"}]}, {"fail_on": "maybe"}, {"min_severty": "HIGH"}])
+def test_a_sloppy_policy_is_refused(data):
+    with pytest.raises(ValueError):
+        Policy(data)
+
+
+def test_severity_limit_never_hides_a_hole_in_use():
+    policy = Policy({"min_severity": "HIGH"})
+    row = {"verdict": "affected", "severity": "LOW", "exploited": False}
+    assert not policy.fails([row]) and policy.fails([{**row, "exploited": True}]) and policy.fails([{**row, "severity": "HIGH"}])
+
+
+def test_accepted_alerts_are_reported_but_not_investigated(tmp_path, monkeypatch):
+    alert, _ = setup(tmp_path, monkeypatch)
+    monkeypatch.setattr(deps, "scan", lambda root: ([alert.package], []))
+    monkeypatch.setattr(alerts, "find", lambda packages, only=None: [alert])
+    results, notes, left, _ = cli.scan(tmp_path, ai=object(), policy=Policy({"accept": [{**RISK, "until": date(2999, 1, 1)}]}))
+    assert results == [] and left == 0 and "internal tool" in notes[0]

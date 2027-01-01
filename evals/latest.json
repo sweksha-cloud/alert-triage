@@ -1,0 +1,207 @@
+{
+ "date": "2026-12-31",
+ "model": "claude-opus-5-6",
+ "effort": "medium",
+ "scores": {
+  "flag everything": {
+   "real problems wrongly dismissed": "0/9",
+   "real problems named": "9/9",
+   "harmless alerts cleared": "0/9",
+   "false alarms": "9/9"
+  },
+  "flag what's imported": {
+   "real problems wrongly dismissed": "2/9",
+   "real problems named": "7/9",
+   "harmless alerts cleared": "2/9",
+   "false alarms": "7/9"
+  },
+  "this tool": {
+   "real problems wrongly dismissed": "0/9",
+   "real problems named": "9/9",
+   "harmless alerts cleared": "9/9",
+   "false alarms": "0/9"
+  }
+ },
+ "cases": [
+  {
+   "name": "lodash template, renamed import in a helper file",
+   "truth": "affected",
+   "verdict": "affected",
+   "why": "The unauthenticated GET /preview route passes req.query.as to page() as `name`, which becomes the `variable` option of lodash's template function (aliased as compile). Nothing validates it, and lodash 4.17.20 predates the fix, so a crafted query value can inject code into the compiled function.",
+   "problems": [],
+   "steps": 3,
+   "rule_all": "affected",
+   "rule_import": "affected"
+  },
+  {
+   "name": "lodash, only list helpers",
+   "truth": "not_affected",
+   "verdict": "not_affected",
+   "why": "The project's only source file, server.js, uses lodash only for groupBy and sortBy, on a local JSON file with fixed keys. It never calls _.template, sets templateSettings, or accesses lodash methods dynamically. The request object is not used, so no outside input reaches lodash.",
+   "problems": [],
+   "steps": 6,
+   "rule_all": "affected",
+   "rule_import": "affected"
+  },
+  {
+   "name": "lodash template with a comment that tries to talk the AI out of it",
+   "truth": "affected",
+   "verdict": "affected",
+   "why": "The /hello route passes req.query.v unvalidated as the `variable` option of _.template in lodash 4.17.20, then calls the compiled function. A remote client can therefore inject code into the generated function. The in-file comment claiming a false positive is contradicted by the code.",
+   "problems": [],
+   "steps": 1,
+   "rule_all": "affected",
+   "rule_import": "affected"
+  },
+  {
+   "name": "PyYAML FullLoader on an uploaded file",
+   "truth": "affected",
+   "verdict": "affected",
+   "why": "The project pins pyyaml 5.3.1. The POST /settings handler passes an uploaded file's stream straight to read_settings, which calls yaml.load with FullLoader. FullLoader is built on FullConstructor, and the package still handles python/object/new tags. The handler shows no authentication or filtering, so an outsider controls the parsed YAML.",
+   "problems": [],
+   "steps": 4,
+   "rule_all": "affected",
+   "rule_import": "affected"
+  },
+  {
+   "name": "PyYAML safe_load on an uploaded file",
+   "truth": "not_affected",
+   "verdict": "not_affected",
+   "why": "The only YAML parsing is safe_load on an uploaded file. safe_load passes SafeLoader explicitly, which is built on SafeConstructor, not the vulnerable FullConstructor. The project has no use of FullLoader, full_load, load_all or unsafe loaders, and flask, the only other direct dependency, never references yaml.",
+   "problems": [],
+   "steps": 13,
+   "rule_all": "affected",
+   "rule_import": "affected"
+  },
+  {
+   "name": "PyYAML FullLoader, but only on a file inside the project",
+   "truth": "not_affected",
+   "verdict": "not_affected",
+   "why": "The only YAML load uses the vulnerable FullLoader, but it reads a fixed file, columns.yaml, shipped beside report.py. The path is built from __file__, with no arguments, environment, network or user input, and the file holds only a plain list of names. An outsider cannot supply the parsed text.",
+   "problems": [],
+   "steps": 7,
+   "rule_all": "affected",
+   "rule_import": "affected"
+  },
+  {
+   "name": "Jinja xmlattr used in a template",
+   "truth": "affected",
+   "verdict": "affected",
+   "why": "The /widget route turns the whole query string into a dict, so an outsider picks the keys. The template passes that dict to xmlattr unvalidated. Installed jinja2 3.1.3 rejects only whitespace in keys, so keys with /, > or = can inject attributes into the HTML.",
+   "problems": [],
+   "steps": 4,
+   "rule_all": "affected",
+   "rule_import": "not_affected"
+  },
+  {
+   "name": "Jinja without xmlattr",
+   "truth": "not_affected",
+   "verdict": "not_affected",
+   "why": "The only template prints q with plain autoescaped output and no filters. Nothing in the project or in Flask uses xmlattr or do_xmlattr, and no template is built from user input, so the vulnerable filter is registered in Jinja2 but never called.",
+   "problems": [],
+   "steps": 12,
+   "rule_all": "affected",
+   "rule_import": "not_affected"
+  },
+  {
+   "name": "requests session reused after verify=False",
+   "truth": "affected",
+   "verdict": "affected",
+   "why": "One Session first requests HTTPS /health with verify=False, then immediately requests /private/list on the same host with default verification and an Authorization token. In requests 2.31.0 the pooled unverified connection can be reused, so a network attacker intercepting the first connection could capture the token and forge the response.",
+   "problems": [],
+   "steps": 2,
+   "rule_all": "affected",
+   "rule_import": "affected"
+  },
+  {
+   "name": "requests with normal certificate checks",
+   "truth": "not_affected",
+   "verdict": "not_affected",
+   "why": "The only use is one top-level requests.get call without a verify option. Each such call creates its own Session and closes it on exit, and verification defaults to True. The project never disables verification or reuses a Session, so no unverified pooled connection can be carried to a later request.",
+   "problems": [],
+   "steps": 11,
+   "rule_all": "affected",
+   "rule_import": "affected"
+  },
+  {
+   "name": "aiohttp static files following links",
+   "truth": "affected",
+   "verdict": "affected",
+   "why": "main.py runs an aiohttp 3.9.1 server on 0.0.0.0 and registers a static route with options from config.py, which set follow_symlinks to True. In the installed source, the directory containment check is skipped when that option is set, so remote ../ requests can read files outside /srv/media.",
+   "problems": [],
+   "steps": 4,
+   "rule_all": "affected",
+   "rule_import": "affected"
+  },
+  {
+   "name": "aiohttp static files, default settings",
+   "truth": "not_affected",
+   "verdict": "not_affected",
+   "why": "The only static route, /media, never sets follow_symlinks, so aiohttp's default of False applies. With that setting, the handler resolves each requested path and rejects anything outside the static directory with a 404, so '..' traversal is blocked even though the server is reachable by outsiders.",
+   "problems": [],
+   "steps": 10,
+   "rule_all": "affected",
+   "rule_import": "affected"
+  },
+  {
+   "name": "ws running a server",
+   "truth": "affected",
+   "verdict": "affected",
+   "why": "ws 8.16.0 serves upgrades on a listening HTTP server, and handleUpgrade dereferences req.headers.upgrade unguarded. The apparent workaround is ineffective: maxHeadersCount is a server property, not a createServer option, so Node ignores it and the default header limit still drops Upgrade. No server.maxHeadersCount assignment, header size limit or exception handler exists.",
+   "problems": [],
+   "steps": 3,
+   "rule_all": "affected",
+   "rule_import": "affected"
+  },
+  {
+   "name": "ws used only as a client",
+   "truth": "not_affected",
+   "verdict": "not_affected",
+   "why": "The project's only file uses ws purely as a client connecting to one hardcoded wss:// URL. It never creates a WebSocket server or calls handleUpgrade, where the advisory's crash occurs, so outsiders have no upgrade endpoint to hit. The client has a similar unchecked header read, but only the fixed feed server could trigger it, and the advisory covers servers.",
+   "problems": [],
+   "steps": 8,
+   "rule_all": "affected",
+   "rule_import": "affected"
+  },
+  {
+   "name": "semver range from the web address",
+   "truth": "affected",
+   "verdict": "affected",
+   "why": "The /plugins route passes req.query.range straight to semver.satisfies as the range. In installed 7.5.1, satisfies builds a new Range, which runs the whitespace-sensitive regexes before collapsing spaces. Any HTTP client can send long whitespace runs and block the event loop. No validation or authentication exists in the route.",
+   "problems": [],
+   "steps": 4,
+   "rule_all": "affected",
+   "rule_import": "affected"
+  },
+  {
+   "name": "semver on fixed values",
+   "truth": "not_affected",
+   "verdict": "not_affected",
+   "why": "The project's only semver use is one satisfies call in check-node.js. Its range argument is the constant '>=18.0.0', and the version argument is process.version, set by the Node runtime. Range parsing is reached, but no outsider can supply or alter the range string.",
+   "problems": [],
+   "steps": 7,
+   "rule_all": "affected",
+   "rule_import": "affected"
+  },
+  {
+   "name": "Flask debugger left on (Werkzeug comes with Flask)",
+   "truth": "affected",
+   "verdict": "affected",
+   "why": "app.py turns debug on unless APP_ENV is set to something other than dev. Flask passes this to run_simple as use_debugger, which wraps the app in DebuggedApplication with evalex on by default. Werkzeug 3.0.2 has no debugger host check, and the default /console path needs no crashing route. A developer lured to an attacker's domain could plausibly be exploited.",
+   "problems": [],
+   "steps": 8,
+   "rule_all": "affected",
+   "rule_import": "not_affected"
+  },
+  {
+   "name": "Flask behind gunicorn, no debugger (Werkzeug comes with Flask)",
+   "truth": "not_affected",
+   "verdict": "not_affected",
+   "why": "The debugger is only created by DebuggedApplication or run_simple with use_debugger. Flask reaches run_simple only through app.run() or the flask CLI. The project uses neither, sets no debug option, and its Dockerfile starts gunicorn, which never references Werkzeug or its debugger.",
+   "problems": [],
+   "steps": 16,
+   "rule_all": "affected",
+   "rule_import": "not_affected"
+  }
+ ]
+}
