@@ -25,19 +25,46 @@ flowchart LR
 3. **Investigate.** An agent with read-only tools follows the code. If another package brings the vulnerable one in, it downloads that package's source and checks how it's used there.
 4. **Doubt.** Calling a real hole harmless is the worst mistake, so "not a risk" is hard to earn. Code reopens every quoted line and reruns every search. Each package in the chain must have been opened. READMEs don't count as proof. Then a second agent tries to prove the first one wrong. If anything fails, you get "needs review".
 
-## Use
+## Set up
+
+You need Python 3.12 and either a Claude API key or the `claude` command, signed in.
 
 ```sh
+git clone https://github.com/sweksha-cloud/alert-triage && cd alert-triage
 python3.12 -m venv .venv && .venv/bin/pip install -e ".[dev,mcp]"
-ant auth login   # or set ANTHROPIC_API_KEY, ant CLI: https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart
-
-.venv/bin/triage ~/code/my-app --list          # the alerts, no AI
-.venv/bin/triage ~/code/my-app --limit 5       # check the five most urgent
-.venv/bin/triage ~/code/my-app --only CVE-2021-23337
-.venv/bin/triage ~/code/my-app --out results   # report.md, report.json, results.sarif, openvex.json
 ```
 
-Without an API sign-in it uses the `claude` command if that's installed and signed in. Results are saved and reused until the code, the package or the advisory changes.
+For the API, run `ant auth login` or set `ANTHROPIC_API_KEY` ([ant CLI](https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart)). Skip this if you use the `claude` command.
+
+## Run it
+
+Run these from the alert-triage folder. Swap `~/code/my-app` for the project you want checked. It only reads that project.
+
+**1. See the alerts.** This is free, since it doesn't use AI.
+
+```sh
+.venv/bin/triage ~/code/my-app --list
+```
+
+**2. Check the most urgent ones.** Start small, since each alert uses AI.
+
+```sh
+.venv/bin/triage ~/code/my-app --limit 5 --out results
+```
+
+**3. Read `results/report.md`.** Every alert is under one of three headings, with the lines of code behind it:
+
+| Heading | What to do |
+|---|---|
+| Fix these | Update the package |
+| Not a risk here | Nothing urgent. The proof is there if you want to check it |
+| Look at these yourself | It couldn't be sure, so you decide |
+
+| Other options | |
+|---|---|
+| `--only CVE-2021-23337` | Checks one alert |
+| `--dev` | Includes packages only used for development |
+| `--fresh` | Ignores saved results. Otherwise they're reused until the code, the package or the advisory changes |
 
 `results.sarif` puts alerts in GitHub's Security tab, on the line of your code that's affected. `openvex.json` is a standard format that scanners like Trivy and Grype can read to hide the alerts already ruled out.
 
