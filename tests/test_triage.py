@@ -1,4 +1,5 @@
 import json
+import subprocess
 from datetime import date
 from types import SimpleNamespace as Obj
 
@@ -68,6 +69,75 @@ version = "3.0.2"
     assert set(found) == {"flask", "werkzeug"} and found["flask"].direct and found["werkzeug"].parents == {"flask"}
 
 
+def test_uv_lock_keeps_every_version_and_marks_dev():
+    lock = """
+[[package]]
+name = "app"
+version = "0"
+source = {editable = "."}
+dependencies = [{name = "numpy", version = "1.0"}, {name = "web"}]
+[package.optional-dependencies]
+fast = [{name = "speed"}]
+[package.dev-dependencies]
+dev = [{name = "pytest"}, {name = "web"}]
+deploy = [{name = "server"}]
+[[package]]
+name = "numpy"
+version = "1.0"
+[[package]]
+name = "numpy"
+version = "2.0"
+[[package]]
+name = "web"
+version = "1"
+dependencies = [{name = "numpy", version = "2.0"}]
+[[package]]
+name = "speed"
+version = "1"
+[[package]]
+name = "pytest"
+version = "8"
+dependencies = [{name = "pluggy"}]
+[[package]]
+name = "pluggy"
+version = "1"
+[[package]]
+name = "server"
+version = "1"
+"""
+    found = {(p.name, p.version): p for p in deps.python_lock(lock, "x")}
+    assert found["numpy", "1.0"].direct and not found["numpy", "1.0"].parents
+    assert found["numpy", "2.0"].parents == {"web"} and not found["numpy", "2.0"].direct
+    assert {name for (name, _), p in found.items() if p.dev} == {"pytest", "pluggy"}
+    assert found["speed", "1"].direct and found["server", "1"].direct
+
+
+def test_poetry_lock_keeps_every_version_and_marks_dev():
+    lock = """
+[[package]]
+name = "a"
+version = "1"
+groups = ["main"]
+[package.dependencies]
+b = "*"
+[[package]]
+name = "b"
+version = "1"
+groups = ["main", "dev"]
+[[package]]
+name = "b"
+version = "2"
+groups = ["main"]
+[[package]]
+name = "t"
+version = "1"
+groups = ["dev"]
+"""
+    found = {(p.name, p.version): p for p in deps.python_lock(lock, "x")}
+    assert found["b", "1"].parents == found["b", "2"].parents == {"a"}
+    assert [p.name for p in found.values() if p.dev] == ["t"]
+
+
 def test_unpinned_requirements_are_reported(monkeypatch):
     monkeypatch.setattr(net, "get_json", lambda url, **k: {"info": {"requires_dist": ["b>=1", "c; extra == 'x'"]}} if "/a/" in url else None)
     found, loose = deps.requirements("a==1.0 # main\nB==2.0 \\\n  --hash=sha256:abc\nc==1.0\nd>=3\n-r other.txt\n", "requirements.txt")
@@ -100,6 +170,22 @@ def test_imports_are_found_in_different_styles(tmp_path):
     (tmp_path / "a.js").write_text("const x = require('lodash/template')\nimport { y } from \"lodash\"\nconst z = await import('lodash')\nrequire('lodash-es')\n")
     hits, _ = code.Project(tmp_path).imports(deps.Package("npm", "lodash", "4", "l"))
     assert [h[1] for h in hits] == [1, 2, 3]
+
+
+def test_file_names_with_accents_are_read(tmp_path):
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    (tmp_path / "caf\u00e9.py").write_text("x = 1\n")
+    assert list(code.Project(tmp_path).files.values()) == ["x = 1\n"]
+
+
+def test_each_installed_version_has_its_own_source(tmp_path, monkeypatch):
+    monkeypatch.setattr(code, "download", lambda p: {"index.js": f"v{p.version}"})
+    old, new = (deps.Package("npm", "ws", v, "l") for v in ("7.0.0", "8.0.0"))
+    project = code.Project(tmp_path, [old, new])
+    assert project.source("ws") == {"7.0.0/index.js": "v7.0.0", "8.0.0/index.js": "v8.0.0"}
+    other = {"kind": "package_line", "package": "ws", "path": "7.0.0/index.js", "line": 1, "text": "v7.0.0", "shows": "s"}
+    assert agents.check_evidence({"evidence": [other]}, project, new)
+    assert not agents.check_evidence({"evidence": [{**other, "path": "8.0.0/index.js", "text": "v8.0.0"}]}, project, new)
 
 
 # ---------- knowledge ----------
@@ -172,6 +258,25 @@ def test_absence_is_searched_again(tmp_path, monkeypatch):
     alert, project = setup(tmp_path, monkeypatch)
     wrong = {"kind": "project_has_no_match", "package": "", "path": "", "line": 0, "text": r"thing\.", "shows": "unused"}
     assert agents.triage(Script(claim(evidence=[wrong]), AGREE), alert, project).verdict == "needs_review"
+
+
+def test_a_broken_search_is_not_proof(tmp_path, monkeypatch):
+    alert, project = setup(tmp_path, monkeypatch)
+    broken = {"kind": "project_has_no_match", "package": "", "path": "", "line": 0, "text": r"thing\.(safe|risky", "shows": "unused"}
+    assert agents.triage(Script(claim(evidence=[broken]), AGREE), alert, project).verdict == "needs_review"
+    assert "valid regex" in agents.Tools(project).run("search_project", {"pattern": "(", "path_contains": ""})
+
+
+def test_saved_results_are_dropped_when_a_parent_changes(tmp_path, monkeypatch):
+    monkeypatch.setattr(net, "CACHE", tmp_path / "cache")
+    asked = []
+    monkeypatch.setattr(agents, "triage", lambda *a: asked.append(1) or agents.Result("not_affected", "w"))
+    (tmp_path / "project").mkdir()
+    child = deps.Package("npm", "ws", "1", "l", parents={"web"})
+    alert = alerts.Alert("GHSA-x", child, {}, "HIGH")
+    for version in ("1", "1", "2"):
+        cli.remembered(Obj(model="m", effort="e"), alert, code.Project(tmp_path / "project", [child, deps.Package("npm", "web", version, "l")]), False)
+    assert len(asked) == 2
 
 
 def test_packages_that_bring_it_in_must_be_opened(tmp_path, monkeypatch):

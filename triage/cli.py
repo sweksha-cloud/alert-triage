@@ -9,13 +9,14 @@ from pathlib import Path
 from . import agents, alerts, code, deps, llm, net, report, tripwire
 from .policy import NAME, Policy
 
-VERSION = "2"   # raise this when prompts or checks change, so old saved results aren't reused
+VERSION = "3"   # raise this when prompts or checks change, so old saved results aren't reused
 
 
 def remembered(ai, alert, project, fresh):
-    """Reuse a result when the code, package and advisory are all unchanged."""
+    """Reuse a result when the code, advisory and installed packages are all unchanged."""
+    packages = sorted((name, *sorted(copies)) for name, copies in project.installed.items())   # the answer can rest on any of them
     look = hashlib.sha256(json.dumps([VERSION, ai.model, ai.effort, alert.id, alert.advisory.get("modified"), alert.package.name, alert.package.version,
-                                      sorted(alert.package.parents), sorted(project.files.items())]).encode()).hexdigest()
+                                      sorted(alert.package.parents), packages, sorted(project.files.items())]).encode()).hexdigest()
     spot = net.CACHE / "results" / f"{look}.json"
     if spot.exists() and not fresh:
         return agents.Result(**json.loads(spot.read_text()))

@@ -59,7 +59,10 @@ class Tools:
                 return "That package isn't installed here, or its source couldn't be downloaded."
             self.opened.add(given["package"])
         if name.startswith("search"):
-            hits, more = search(files, given["pattern"], given["path_contains"])
+            try:
+                hits, more = search(files, given["pattern"], given["path_contains"])
+            except re.error as error:
+                return f"That isn't a valid regex, so nothing was searched: {error}"
             text = "\n".join(f"{p}:{n}: {t}" for p, n, t in hits) or f"No matches in {len(files)} files."
             return untrusted("result", f"[{label}]\n{text}" + ("\n(more matches not shown, narrow the search)" if more else ""))
         text = files.get(given["path"])
@@ -93,6 +96,9 @@ def briefing(alert, notes, project):
         who += (" and " if who else "") + "needed by " + ", ".join(sorted(package.parents))
     lists = "\n".join(f"{name}:\n" + "\n".join(f"- {x}" for x in notes[key]) for name, key in (
         ("Vulnerable parts", "vulnerable_parts"), ("All of these must hold", "conditions"), ("Safe when", "safe_when"), ("Worth searching for", "search_for")))
+    versions = project.installed.get(package.name, {})
+    if len(versions) > 1:
+        who += (", " if who else "") + f"installed in versions {', '.join(versions)}, and this alert is only about {package.version} (its file paths start with {package.version}/)"
     return (f"Package: {package.name} {package.version} ({package.ecosystem}), {who or 'nothing in the lockfile says why'}"
             f"{', only used for development' if package.dev else ''}\nProblem: {alert.id} {alert.advisory.get('summary', '')}\n\n"
             f"{untrusted('analyst_notes', lists)}\n\n{untrusted('imports_in_project', seen + (chr(10) + '(more not shown)' if more else ''))}\n\n"
@@ -133,11 +139,12 @@ def squash(text):
     return re.sub(r"\s+", "", text)
 
 
-def check_evidence(claim, project):
-    """Plain code: reopen every line and rerun every search."""
+def check_evidence(claim, project, package=None):
+    """Plain code: reopen every line and rerun every search. For the alert's own package, only the version it's about counts."""
     problems = []
     for e in claim["evidence"]:
-        files = project.source(e["package"]) if e["kind"].startswith("package") else project.files
+        version = package.version if package and e["package"] == package.name else None
+        files = project.source(e["package"], version) if e["kind"].startswith("package") else project.files
         if files is None:
             problems.append(f"no source for {e['package']}")
         elif e["kind"].endswith("_line"):
@@ -146,7 +153,11 @@ def check_evidence(claim, project):
             if len(squash(e["text"])) < 4 or squash(e["text"]) not in near:
                 problems.append(f"{e['path']}:{e['line']} doesn't say that")
         else:
-            hits, _ = search(files, e["text"])
+            try:
+                hits, _ = search(files, e["text"])
+            except re.error:
+                problems.append(f"search for {e['text']} isn't a valid regex")
+                continue
             if len(e["text"]) < 3 or hits:
                 problems.append(f"search for {e['text']} does have matches" if hits else "empty search")
     return problems
@@ -164,7 +175,7 @@ def triage(ai, alert, project):
             result.reason = ""
             return result
 
-        result.problems = check_evidence(claim, project)
+        result.problems = check_evidence(claim, project, alert.package)
         if not claim["evidence"]:
             result.problems.append("no evidence given")
         if claim["verdict"] == "not_affected":

@@ -12,6 +12,7 @@ from . import net
 
 NAMES = ("package-lock.json", "pnpm-lock.yaml", "poetry.lock", "uv.lock")
 SKIP = {"node_modules", ".git", ".venv", "venv", "dist", "build", ".next"}
+DEV_GROUPS = {"dev", "test", "tests", "lint", "docs", "typing"}   # any other group might be used in production
 
 
 @dataclass
@@ -119,19 +120,51 @@ def pnpm_lock(text, where):
 def python_lock(text, where):
     data = tomllib.loads(text)
     rows = data.get("package", [])
-    found = {pypi_name(r["name"]): Package("PyPI", pypi_name(r["name"]), r.get("version", ""), where) for r in rows}
-    roots = [r for r in rows if set(r.get("source", {})) & {"virtual", "editable"}]
+    found, copies = {}, {}
     for row in rows:
-        names = row.get("dependencies", {})
-        names = [d["name"] for d in names] if isinstance(names, list) else list(names)
-        for name in map(pypi_name, names):
-            if name in found:
-                if row in roots:
-                    found[name].direct = True
-                else:
-                    found[name].parents.add(pypi_name(row["name"]))
+        name, version = pypi_name(row["name"]), row.get("version", "")
+        groups = set(row.get("groups", []))   # poetry 2 says which groups need each package
+        found[name, version] = Package("PyPI", name, version, where, dev=bool(groups) and groups <= DEV_GROUPS)
+        copies.setdefault(name, []).append((name, version))
+
+    def targets(needs):
+        """uv names the version when there are several. Otherwise every copy counts."""
+        out = []
+        for need in needs if isinstance(needs, list) else [{"name": n} for n in needs]:
+            keys = copies.get(pypi_name(need["name"]), [])
+            out += [k for k in keys if k[1] == need.get("version")] or keys
+        return out
+
+    def extras(row, table):
+        return [key for needs in row.get(table, {}).values() for key in targets(needs)]
+
+    roots = [r for r in rows if set(r.get("source", {})) & {"virtual", "editable"}]
+    links, normal, dev = {}, [], []
+    for row in rows:
+        key = pypi_name(row["name"]), row.get("version", "")
+        links[key] = targets(row.get("dependencies", {})) + (extras(row, "optional-dependencies") if "source" in row else [])
+        if row in roots:
+            normal += links[key]
+            for group, needs in row.get("dev-dependencies", {}).items():
+                (dev if group in DEV_GROUPS else normal).extend(targets(needs))
+        else:
+            for child in links[key]:
+                found[child].parents.add(key[0])
+    for key in normal + dev:
+        found[key].direct = True
+
+    def reach(start):
+        seen, waiting = set(), list(start)
+        while waiting:
+            key = waiting.pop()
+            if key not in seen:
+                seen.add(key)
+                waiting += links[key]
+        return seen
+    for key in reach(dev) - reach(normal):
+        found[key].dev = True
     for row in roots:
-        found.pop(pypi_name(row["name"]), None)
+        found.pop((pypi_name(row["name"]), row.get("version", "")), None)
     if not roots:   # poetry.lock doesn't say which ones you asked for
         for package in found.values():
             package.direct = not package.parents

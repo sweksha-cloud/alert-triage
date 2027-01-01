@@ -65,7 +65,7 @@ Run these from the alert-triage folder. Swap `~/code/my-app` for the project you
 |---|---|
 | `--only CVE-2021-23337` | Checks one alert |
 | `--dev` | Includes packages only used for development |
-| `--fresh` | Ignores saved results. Otherwise they're reused until the code, the package or the advisory changes |
+| `--fresh` | Ignores saved results. Otherwise they're reused until the code, an installed package or the advisory changes |
 
 `results.sarif` puts alerts in GitHub's Security tab, on the line of your code that's affected. `openvex.json` is a standard format that scanners like Trivy and Grype can read to hide the alerts already ruled out.
 
@@ -167,7 +167,7 @@ claude mcp add alert-triage -- "$PWD/.venv/bin/python" -m triage.mcp_server ~/co
 
 ## How well it does
 
-`python evals/run.py` runs 18 small projects built around real vulnerabilities, half of them safe. December 31, 2026, Claude Opus 5.6:
+`python evals/run.py` runs 18 small projects built around real vulnerabilities, half of them safe. January 1, 2027, Claude Opus 5.6:
 
 | | Real problems dismissed | Harmless alerts cleared | False alarms |
 |---|---|---|---|

@@ -1,5 +1,6 @@
 """Read-only tools for looking through a project and the source of its packages."""
 import io
+import os
 import re
 import shutil
 import subprocess
@@ -17,11 +18,8 @@ SHOWN = 50
 
 
 def search(files, pattern, only=""):
-    """Returns matches as (path, line number, text), and whether any were left out."""
-    try:
-        look = re.compile(pattern)
-    except re.error:
-        look = re.compile(re.escape(pattern))
+    """Returns matches as (path, line number, text), and whether any were left out. A broken pattern raises re.error."""
+    look = re.compile(pattern)
     hits = []
     for path, text in files.items():
         if only and only not in path:
@@ -39,7 +37,7 @@ class Project:
         self.root, self.files = Path(root).resolve(), {}
         self.installed = {}
         for p in packages:
-            self.installed.setdefault(p.name, p)
+            self.installed.setdefault(p.name, {}).setdefault(p.version, p)
         for path in self._paths():
             if SECRET.search(path) or NOT_CODE.search(path) or SKIP & set(Path(path).parts[:-1]):
                 continue
@@ -52,22 +50,34 @@ class Project:
     def _paths(self):
         # a project's own git settings can start programs, so that one is turned off
         if shutil.which("git"):
-            done = subprocess.run(["git", "-c", "core.fsmonitor=false", "-c", f"safe.directory={self.root}", "-C", str(self.root), "ls-files", "-co", "--exclude-standard"], capture_output=True, text=True)
+            done = subprocess.run(["git", "-c", "core.fsmonitor=false", "-c", f"safe.directory={self.root}", "-C", str(self.root), "ls-files", "-coz", "--exclude-standard"], capture_output=True)
             if done.returncode == 0:
-                return done.stdout.splitlines()
+                return [os.fsdecode(path) for path in done.stdout.split(b"\0") if path]
         return [str(p.relative_to(self.root)) for p in self.root.rglob("*") if p.is_file()]
 
-    def source(self, name):
-        """Published files of an installed package, read in memory and never run or unpacked to disk."""
-        if name not in self._sources:
-            package = self.installed.get(name)
-            self._sources[name] = download(package) if package else None
-        return self._sources[name]
+    def source(self, name, version=None):
+        """Published files of an installed package, read in memory and never run or unpacked to disk.
+
+        When several versions are installed, each path starts with its version.
+        """
+        copies = self.installed.get(name, {})
+        if not copies or (version and version not in copies):
+            return None
+        files = {}
+        for v in [version] if version else copies:
+            if (name, v) not in self._sources:
+                self._sources[name, v] = download(copies[v])
+            if self._sources[name, v] is None:
+                return None
+            files |= {f"{v}/{p}" if len(copies) > 1 else p: t for p, t in self._sources[name, v].items()}
+        return files
 
     def import_names(self, package):
         if package.ecosystem == "npm":
             return [package.name]
-        files = self.source(package.name) or {}
+        files = self.source(package.name, package.version) or {}
+        if len(self.installed.get(package.name, {})) > 1:
+            files = {p.partition("/")[2]: t for p, t in files.items()}
         listed = next((t.split() for p, t in files.items() if p.endswith("top_level.txt")), [])
         tops = {p.split("/")[0].removesuffix(".py") for p in files if p.endswith(".py")}
         names = [n for n in listed or sorted(tops) if n.isidentifier() and n not in ("tests", "test", "setup", "docs", "examples")]
