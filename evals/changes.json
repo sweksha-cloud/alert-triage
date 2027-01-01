@@ -10,12 +10,12 @@
   {
    "name": "lodash, only list helpers",
    "searches": [
-    "\\.\\s*template\\s*\\(|(?:\\b_|\\b[Ll]odash|\\brequire\\(\\s*['\"`]lodash[^'\"`]*['\"`]\\s*\\))\\s*(?:!\\s*)?(?:\\?\\.|\\.)\\s*template\\b|\\[\\s*['\"`]template['\"`]\\s*\\]",
-    "\\{[^}]*\\btemplate\\b[^}]*\\}\\s*(?:=\\s*(?:_|lodash)\\b|(?:=\\s*(?:await\\s+)?(?:require|import)\\s*\\(|from)\\s*['\"`]lodash)|^\\s*template(?:\\s+as\\s+\\w+|\\s*:\\s*\\w+)?\\s*,?\\s*$",
-    "\\blodash(?:-es|-amd)?/(?:fp/|string/)?_?(?:template|string\\b)|\\blodash[._-]template",
-    "\\btemplateSettings\\b",
-    "(?:\\b_|\\blodash)\\s*(?:\\?\\.)?\\[\\s*[A-Za-z_$`]|\\b_\\.(?:invoke|invokeMap|result|get|runInContext)\\(\\s*_\\s*,|\\b_\\.runInContext\\b|\\blocals\\._\\s*=|\\{\\s*_\\s*(?:[,}]|:\\s*(?:_|lodash|require)\\b)",
-    "\\b(?:gulp-template|grunt-template|html-webpack-plugin|grunt-contrib-jst|gulp-jst|ejs-loader|underscore-template-loader)\\b|\\blodash\\s+(?:\\S+\\s+)*(?:template|settings)="
+    "(?:\\b(?:_|lodash|fp|_fp)|require\\(\\s*['\"]lodash[^'\"]*['\"]\\s*\\)|\\.runInContext\\([^)]*\\)|\\.noConflict\\(\\))\\s*(?:\\?\\.|\\.)\\s*template(?:Settings)?\\b",
+    "\\[\\s*['\"`]template(?:Settings)?['\"`]\\s*\\]|(?:\\b_|\\blodash)\\s*(?:\\?\\.)?\\[\\s*[A-Za-z_$]|\\b(?:_|lodash)\\s*\\([^)]*\\)\\s*\\.\\s*template\\s*\\(|\\b(?:_|lodash)\\.(?:chain|invoke|result|get)\\(.*\\btemplate\\b",
+    "(?:\\{|,|^)\\s*template(?:Settings)?\\b(?:\\s*(?::|\\bas\\b)\\s*[\\w$]+)?\\s*(?:,[^}]*)?\\}\\s*(?:=\\s*(?:_|lodash|require\\(\\s*['\"]lodash)|from\\s*['\"]lodash)|^\\s*template(?:Settings)?\\s*(?:(?::|as\\b)\\s*[\\w$]+\\s*)?,?\\s*$",
+    "['\"`/]lodash(?:-es|-amd)?(?:@[^/'\"`]*)?/(?:fp/)?(?:template(?:Settings)?|string)(?:\\.js)?['\"`]|['\"`]lodash\\.template(?:settings)?['\"`]|\\b(?:npm|yarn|pnpm)\\b.*\\blodash\\.template\\b",
+    "(?:^|[{,(\\s.])['\"]?variable['\"]?\\s*(?::|=(?!=))|\\[\\s*['\"]variable['\"]\\s*\\]\\s*=(?!=)|\\btemplateSettings\\b",
+    "\\blodash(?:-cli)?\\s+(?:.*\\s)?(?:template|settings)=|['\"]lodash-cli['\"]|\\b(?:lodash|underscore)-(?:template-)?(?:loader|express)\\b|\\bejs-loader\\b|\\b(?:consolidate|cons)\\s*\\.\\s*lodash\\b|\\bengines?\\.lodash\\b|\\bview engine['\"]\\s*,\\s*['\"](?:lodash|underscore)['\"]"
    ],
    "edits": [
     {
@@ -29,7 +29,8 @@
      "file": "mail.js",
      "went_off": true,
      "found": [
-      "mail.js:1: const { template } = require('lodash');"
+      "mail.js:1: const { template } = require('lodash');",
+      "mail.js:2: exports.mail = (body, name) => template(body, { variable: name });"
      ]
     },
     {
@@ -37,7 +38,8 @@
      "file": "mail.js",
      "went_off": true,
      "found": [
-      "mail.js:1: import compile from 'lodash/template';"
+      "mail.js:1: import compile from 'lodash/template';",
+      "mail.js:2: export const mail = (body, name) => compile(body, { variable: name });"
      ]
     },
     {
@@ -57,12 +59,12 @@
   {
    "name": "PyYAML safe_load on an uploaded file",
    "searches": [
-    "\\b(?:full|unsafe)_load(?:_all)?\\b",
-    "\\bC?(?:Full|Unsafe)(?:Loader|Constructor)\\b|(?<![\\w.])yaml\\.(?:\\w+\\.)*(?:C?Loader|Constructor)\\b|\\bLoader\\s*=\\s*(?:\\w+\\.)*C?Loader\\b",
-    "(?<![\\w.])yaml\\.load(?:_all)?\\b(?!\\s*\\(.*\\bC?(?:Safe|Base)Loader\\b)",
-    "\\bfrom\\s+yaml(?:\\.\\w+)*\\s+import\\s+(?:\\([^)]*$|.*\\\\\\s*$|.*(?:\\*|\\b(?:load|load_all|C?Loader|Constructor|loader|constructor|cyaml)\\b))",
-    "\\bimport\\s+(?:.*,\\s*)?yaml(?:\\.\\w+)*\\s+as\\b|\\b(?:import_module|__import__)\\s*\\(\\s*['\"]yaml\\b|\\bgetattr\\s*\\(\\s*yaml\\b|\\bsys\\.modules\\s*\\[\\s*['\"]yaml\\b",
-    "\\bpython/(?:object|module|name)\\b|\\bconstruct_python_(?:object|module|name|instance)\\w*"
+    "(?<![A-Za-z0-9_])(?:full_load(?:_all)?|unsafe_load(?:_all)?|C?FullLoader|C?UnsafeLoader|FullConstructor|UnsafeConstructor)(?![A-Za-z0-9_])",
+    "\\byaml\\.(?:(?:loader|cyaml|constructor)\\.)?(?:load(?:_all)?\\b(?!.*(?:Safe|Base)Loader\\b)|C?Loader\\b|Constructor\\b)",
+    "\\bfrom\\s+yaml(?:\\.\\w+)?\\s+import\\s*(?:\\(\\s*)?(?:[^#]*,\\s*)?(?:(?:load|load_all|Loader|CLoader|Constructor|loader|constructor|cyaml)\\b|\\*|\\\\?\\s*$)",
+    "\\bimport\\s+(?:[\\w.]+(?:\\s+as\\s+\\w+)?\\s*,\\s*)*yaml(?:\\.\\w+)?\\s+as\\s+(?!yaml\\b)\\w+|(?:import_module|__import__)\\(\\s*['\"]yaml(?:\\.\\w+)?['\"]|\\bgetattr\\(\\s*yaml\\b",
+    "(?:^|[(,])\\s*Loader\\s*=(?!=)(?!\\s*(?:\\w+\\.)*C?(?:Safe|Base)Loader\\b)",
+    "!!python/|tag:yaml\\.org,2002:python/"
    ],
    "edits": [
     {
@@ -76,6 +78,7 @@
      "file": "imports.py",
      "went_off": true,
      "found": [
+      "imports.py:4: return yaml.load(stream, Loader=yaml.FullLoader)",
       "imports.py:4: return yaml.load(stream, Loader=yaml.FullLoader)",
       "imports.py:4: return yaml.load(stream, Loader=yaml.FullLoader)"
      ]
@@ -106,11 +109,11 @@
   {
    "name": "PyYAML FullLoader, but only on a file inside the project",
    "searches": [
-    "(?i:\\b\\w*yaml)\\.(?:load|load_all)\\b(?!.*\\bC?(?:Safe|Base)Loader\\b)",
-    "\\b(?:full_load|full_load_all|unsafe_load|unsafe_load_all|C?FullLoader|C?UnsafeLoader|FullConstructor|UnsafeConstructor)\\b|\\b(?:yaml|loader|cyaml)\\.C?Loader\\b|\\bLoader\\s*=\\s*C?Loader\\b",
-    "^\\s*from\\s+yaml(?:\\.\\w+)*\\s+import\\s+(?:\\(?\\s*(?:#.*)?$|\\(?\\s*\\*|.*\\b(?:load|load_all|C?Loader|loader|constructor|cyaml)\\b)|\\bimport\\s+(?:.*,\\s*)?yaml(?:\\.\\w+)*\\s+as\\s+\\w+|\\bimport\\s+(?:.*,\\s*)?yaml\\.(?:loader|constructor|cyaml)\\b",
-    "(?:\\bimport_module|\\b__import__)\\s*\\(\\s*['\"]yaml\\b|\\bgetattr\\s*\\(\\s*yaml\\b",
-    "!!python/|!<?tag:yaml\\.org,2002:python/|tag:yaml\\.org,2002:python/|^%TAG\\s",
+    "(?i)(?<![\\w.])\\w*ya?ml\\w*\\.load(?:_all)?\\b(?!.*\\bC?(?:Safe|Base)Loader\\b)",
+    "\\b(?:full_load(?:_all)?|unsafe_load(?:_all)?|C?FullLoader|C?UnsafeLoader|FullConstructor|UnsafeConstructor)\\b",
+    "\\byaml\\.(?:loader\\.|cyaml\\.)?C?Loader\\b|\\bLoader\\s*=\\s*(?:\\w+\\.)*C?Loader\\b|\\bgetattr\\(\\s*yaml\\s*,",
+    "\\bfrom\\s+yaml(?:\\.\\w+)*\\s+import\\s+(?:\\*|\\(\\s*(?:#.*)?$|.*\\\\\\s*$|.*\\b(?:load|load_all|C?Loader|loader|constructor|cyaml)\\b)|\\bimport\\b.*(?<![\\w.])yaml(?:\\.(?:loader|constructor|cyaml)\\b|\\s+as\\s+\\w+)|\\b(?:import_module|__import__)\\(\\s*['\"]yaml\\b",
+    "!!python/|tag:yaml\\.org,2002:python/|!<tag:yaml\\.org,2002:python",
     "(?i)\\bcolumns\\.ya?ml\\b"
    ],
    "edits": [
@@ -154,11 +157,12 @@
   {
    "name": "Jinja without xmlattr",
    "searches": [
-    "xmlattr",
-    "\\b(?:render|stream)_template_string\\b|\\.from_string\\s*\\(|\\bjinja2\\.Template\\b|\\bfrom\\s+jinja2(?:\\.environment)?\\s+import\\b.*\\bTemplate\\b",
-    "\\bcall_filter\\b|\\.filters\\s*\\[\\s*(?![\\s'\"])|\\.filters\\.(?:get|values|items)\\s*\\(",
-    "\\bfrom\\s+jinja2\\s+import\\b.*\\bfilters\\b|\\bimport\\s+jinja2\\.filters\\b|\\bfrom\\s+jinja2\\.(?:filters|defaults)\\s+import\\b.*(?:\\*|FILTERS)|\\bimport_module\\s*\\(\\s*['\"]jinja2\\.filters|\\bjinja2\\.filters\\.FILTERS\\b",
-    "\\|\\s*map\\s*\\(\\s*(?!(?:attribute|default)\\s*=)[A-Za-z_]"
+    "(?i)xmlattr",
+    "\\b(?:render_template_string|stream_template_string|from_string|jinja2\\.Template)\\s*\\(\\s*(?![\"'\\s)])",
+    "\\bfrom\\s+jinja2\\.filters\\s+import\\s+(?:\\*|.*\\bFILTERS\\b)|\\bimport\\s+jinja2\\.filters\\b|\\bfrom\\s+jinja2\\s+import\\s+(?:.*,\\s*)?\\(?\\s*filters\\b|\\bjinja2\\.filters\\.FILTERS\\b|\\bfrom\\s+jinja2\\.defaults\\s+import\\s+.*\\bDEFAULT_FILTERS\\b",
+    "\\bcall_filter\\s*\\(\\s*(?![\"'\\s)])|\\.filters\\s*\\[\\s*(?![\"'\\s\\]])|\\.filters\\.get\\s*\\(\\s*(?![\"'\\s)])|\\|\\s*map\\s*\\(\\s*(?!attribute\\s*=)[A-Za-z_]",
+    "\\b(?:render_template|stream_template|get_template|select_template|get_or_select_template)\\s*\\(\\s*(?![\"'\\s)])|\\{%-?\\s*(?:include|extends|import|from)\\s+(?![\"'\\s\\[(])",
+    "(?i)\\b(?:flask[-_]bootstrap|bootstrap[-_]flask)\\b|\\{%-?\\s*(?:import|from|include|extends)\\s+[\"']bootstrap\\d?/"
    ],
    "edits": [
     {
@@ -201,12 +205,12 @@
   {
    "name": "requests with normal certificate checks",
    "searches": [
-    "\\b(?:requests|sessions|rq|req)\\s*\\.\\s*(?:sessions\\s*\\.\\s*)?[Ss]ession\\s*\\(|(?<![\\w.])Session\\s*\\(|\\brequests\\s*\\.\\s*(?:sessions\\b|Session\\b|session\\b)|\\(\\s*(?:\\w+\\.)*Session\\s*\\)\\s*:",
-    "\\bfrom\\s+requests(?:\\.\\w+)*\\s+import\\s+(?:.*\\b(?:[Ss]ession|sessions|adapters|HTTPAdapter|BaseAdapter)\\b|\\(\\s*(?:#.*)?$|\\*)|\\bimport\\s+(?:.*,\\s*)?requests\\.(?:sessions|adapters)\\b|\\bimport\\s+(?:.*,\\s*)?requests\\s+as\\s+\\w+|(?:import_module|__import__)\\s*\\(\\s*['\"]requests\\b",
-    "\\bHTTPAdapter\\b|\\bBaseAdapter\\b|\\.mount\\s*\\(\\s*(?:\\w+\\s*=\\s*)?[rbuf]?['\"]https?:|\\brequests\\.adapters\\b",
-    "(?i)(?<![a-z0-9])(?:[a-z0-9]+_)*verify(?:_?(?:ssl|tls|certs?|certificates?|https))?['\"]?\\s*\\]?\\s*(?::\\s*bool\\s*)?[=:]\\s*(?!=)\\S|['\"]verify['\"]\\s*,|\\bCERT_NONE\\b",
-    "(?i)(?:--|\\b)(?:insecure|no[-_]verify(?:[-_](?:ssl|tls|certs?))?|skip[-_](?:ssl|tls|cert)[-_]?(?:verify|verification|check)?|disable[-_](?:ssl|tls)[-_]?(?:verify|verification)?)\\b|InsecureRequestWarning|\\bdisable_warnings\\s*\\(",
-    "\\b(?:from|import)\\s+(?:requests_toolbelt|requests_oauthlib|requests_cache|requests_futures|cachecontrol|cloudscraper|requests_html)\\b|\\b(?:OAuth[12]Session|CachedSession|FuturesSession|HTMLSession|BaseUrlSession)\\b"
+    "\\b[Ss]essions?\\s*\\(|\\brequests\\s*\\.\\s*sessions?\\b|\\brequests\\s*\\.\\s*Session\\b",
+    "\\bfrom\\s+requests(\\.sessions)?\\s+import\\b.*(\\b[Ss]essions?\\b|\\*)|\\bfrom\\s+requests\\.(sessions|adapters)\\s+import\\b|\\bimport\\s+requests\\.(sessions|adapters)\\b|^\\s*(Session|session|sessions|HTTPAdapter)(\\s+as\\s+\\w+)?\\s*,?\\s*\\)?\\s*(#.*)?$",
+    "\\bHTTPAdapter\\b|\\brequests\\s*\\.\\s*adapters\\b|\\.mount\\s*\\(\\s*[rf]?[\"']https?:",
+    "(?i)\\bverify\\b[\"']?\\s*\\]?\\s*(:\\s*\\w+\\s*)?[=:]\\s*(?!\\s|=|True\\b)|\\bsetattr\\s*\\(.*[\"']verify[\"']|\\w*(verify_?(ssl|tls|certs?)|(ssl|tls|cert)_?verify)\\w*[\"']?\\s*\\]?\\s*[=:]|--(insecure|no-?verify(-ssl|-tls)?|no-check-certificate)\\b",
+    "\\bCERT_NONE\\b|\\bdisable_warnings\\s*\\(|\\bInsecureRequestWarning\\b|\\b_create_unverified_context\\b",
+    "\\b(from|import)\\s+(requests_(toolbelt|oauthlib|cache|futures|html)|cachecontrol)\\b|\\b(OAuth[12]Session|CachedSession|FuturesSession|HTMLSession|BaseUrlSession)\\b"
    ],
    "edits": [
     {
@@ -250,11 +254,11 @@
   {
    "name": "aiohttp static files, default settings",
    "searches": [
-    "(?i)follow[_-]?sym[_-]?links?",
+    "(?i)follow[_-]?symlinks?",
     "\\badd_static\\b",
-    "\\b\\w+\\.static\\s*\\(|\\bweb\\.static\\b|\\bgetattr\\(\\s*\\w+\\s*,\\s*['\"]static['\"]",
-    "\\bfrom\\s+aiohttp\\.(?:web|web_routedef)\\s+import\\b.*(?:\\bstatic\\b|\\*)|^\\s*static\\s*(?:,|as\\s+\\w+)",
-    "\\bStatic(?:Resource|Def)\\b|\\baiohttp\\.web_(?:urldispatcher|routedef)\\b|\\bfrom\\s+aiohttp\\s+import\\b.*\\bweb_(?:urldispatcher|routedef)\\b"
+    "\\.static\\s*\\(",
+    "\\bfrom\\s+aiohttp(?:\\.web\\w*)?\\s+import\\s+(?:\\(\\s*)?(?:\\*|(?:.*[\\s,(])?static\\b)",
+    "\\b(?:StaticResource|StaticDef)\\b"
    ],
    "edits": [
     {
@@ -298,12 +302,12 @@
   {
    "name": "ws used only as a client",
    "searches": [
-    "\\bWebSocketServer\\b|\\b(?:WebSocket|WebSockets|Websocket|WS|Ws|ws)(?:\\.default)?(?:\\?\\.|\\.)Server\\b|\\b(?:new|extends)\\s+(?!(?:node)?https?\\.|net\\.|tls\\.|http2\\.)(?:[\\w$]+\\.)*Server\\s*[({]|\\[\\s*['\"`](?:WebSocket)?Server['\"`]\\s*\\]",
-    "\\{[^}]*\\bServer\\b[^}]*\\}\\s*(?:from|=\\s*(?:await\\s+import|require)\\s*\\()\\s*['\"`]ws['\"`]|(?:require|import)\\s*\\(\\s*['\"`]ws['\"`]\\s*\\)\\s*\\)?\\s*\\.\\s*(?:default\\s*\\.\\s*)?Server\\b|['\"`](?:[^'\"`]*/)?ws/(?:lib/[^'\"`]*|index(?:\\.js)?|wrapper(?:\\.mjs)?)['\"`]|\\bwebsocket-server(?:\\.js)?['\"`]",
-    "\\bimport\\s+(?:(?!WebSocket\\b|type\\b)[\\w$]+|\\*\\s*as\\s+[\\w$]+)\\s*(?:,\\s*(?:\\{[^}]*\\}|\\*\\s*as\\s+[\\w$]+)\\s*)?from\\s*['\"]ws['\"]|\\b(?:const|let|var)\\s+(?!WebSocket\\b)[\\w$]+\\s*=\\s*(?:\\(?\\s*await\\s+import|require)\\s*\\(\\s*['\"`]ws['\"`]|\\bexport\\s+(?:\\*|\\{[^}]*\\}).*\\bfrom\\s*['\"]ws['\"]|\\bWebSocket\\s+as\\s+[\\w$]+[^}]*\\}\\s*from\\s*['\"]ws['\"]",
-    "\\bhandleUpgrade\\b|\\.(?:on|once|addListener|prependListener)\\s*\\(\\s*['\"`]upgrade['\"`]|\\bnoServer\\s*:|\\bmaxHeadersCount\\b|\\bmaxHeaderSize\\b|--max-http-header-size\\b",
-    "\\bnew\\s+(?:WebSocket|Websocket|WS|Ws|ws)(?:\\.(?:WebSocket|default))?\\s*\\(|\\bfollowRedirects\\s*:|\\brejectUnauthorized\\s*:\\s*(?!true\\b)|\\bNODE_TLS_REJECT_UNAUTHORIZED\\b",
-    "['\"`](?:node_modules/)?(?:socket\\.io|engine\\.io|express-ws|koa-websocket|fastify-websocket|@fastify/websocket|@nestjs/platform-ws|subscriptions-transport-ws|graphql-ws|y-websocket|websocket-stream|json-server-ws|rpc-websockets|jayson|webpack-dev-server|mqtt-connection|isomorphic-ws)(?:/[^'\"`]*)?['\"`]|\\bwscat\\b.*\\s(?:-l|--listen)\\b"
+    "\\bWebSocketServer\\b|\\bnew\\s+(?!(?:http|https|http2|net|tls)\\.)[\\w$]+\\.Server\\s*\\(|\\b(?:ws|WS|Ws|[Ww]eb[Ss]ocket)\\s*(?:\\?\\.|\\.)\\s*Server\\b|\\b(?:ws|WS|Ws|[Ww]eb[Ss]ocket)\\s*\\[\\s*['\"`]Server['\"`]\\s*\\]",
+    "\\bServer\\b[^;]*\\}\\s*(?:=|from\\b)[^;]*['\"`]ws['\"`]|['\"`]ws['\"`]\\s*\\)+\\s*(?:\\?\\.|\\.)\\s*Server\\b|\\bServer\\s*(?:as|:)\\s*\\w*(?:WS|Ws|ws|WebSocket)\\w*|\\bexport\\b.*\\bfrom\\s*['\"]ws['\"]|['\"`/]ws/(?:lib/|wrapper|index)",
+    "\\bhandleUpgrade\\b|\\b\\w*(?:[Ss]erver|[Hh]ttps?|[Aa]pp|srv)\\w*(?:\\(\\))?\\s*\\.\\s*(?:on|once|addListener|prependListener)\\s*\\(\\s*['\"`]upgrade['\"`]|\\bnoServer\\s*:\\s*true",
+    "['\"`](?:express-ws|@fastify/websocket|fastify-websocket|koa-websocket|koa-easy-ws|socket\\.io|engine\\.io|@nestjs/platform-(?:ws|socket\\.io)|graphql-ws(?:/[\\w./-]+)?|subscriptions-transport-ws|websocket-stream(?:/server)?|y-websocket|json-server-ws|rpc-websockets|webpack-dev-server|@hono/node-ws|jest-websocket-mock|mock-socket-server)['\"`]|\\bwscat\\b.*\\s(?:-l|--listen)\\b",
+    "\\bnew\\s+(?:[\\w$]+\\.)?(?:WebSocket|WS|Ws|ws)\\s*\\(|\\bextends\\s+(?:WebSocket|WS|Ws)\\b(?!\\s*\\.)",
+    "\\bmaxHeadersCount\\b|\\bmaxHeaderSize\\b|--max-http-header-size\\b"
    ],
    "edits": [
     {
@@ -348,12 +352,12 @@
   {
    "name": "semver on fixed values",
    "searches": [
-    "(?:[\\w$)\\]]\\s*\\??\\.\\s*(?:satisfies|maxSatisfying|minSatisfying|minVersion|validRange|toComparators|simplifyRange)\\b|(?<![\\w$.])(?:satisfies|maxSatisfying|minSatisfying|minVersion|validRange|toComparators|simplifyRange)\\s*\\()",
-    "\\bnew\\s+(?:[\\w$]+\\.)*(?:Range|Comparator)\\s*\\(\\s*(?:[^)\\s]|$)",
-    "(?:\\bsemver\\w*(?:['\"]\\s*\\))?\\s*\\??\\.\\s*(?:outside|gtr|ltr|intersects|subset|Range|Comparator|re)\\b|[\\w$)\\]]\\.(?:outside|gtr|ltr|intersects|subset)\\s*\\([^,)]+,|\\bsemver\\s*(?:\\?\\.)?\\[|\\brequire\\(\\s*['\"]semver['\"]\\s*\\)\\s*\\[)",
-    "(?:\\{[^}]*\\b(?:satisfies|maxSatisfying|minSatisfying|minVersion|validRange|toComparators|simplifyRange|outside|gtr|ltr|intersects|subset|Range|Comparator)\\b[^}]*\\}\\s*(?:=|from\\b).*\\bsemver\\b|^\\s*(?:satisfies|maxSatisfying|minSatisfying|minVersion|validRange|toComparators|simplifyRange|gtr|ltr|intersects|subset|Range|Comparator)\\s*(?:(?:\\bas\\s+|:\\s*)[\\w$]+)?\\s*,?\\s*$)",
-    "['\"`]semver/(?:functions/satisfies|classes/(?:range|comparator|index)|classes/?['\"`]|ranges/|internal/re\\b)",
-    "\\bsemver(?:\\.js)?(?:@[\\w.^~-]+)?['\"]?[\\s,\\[]+(?:[^;&|]*[\\s'\"\\[])?['\"]?(?:-r|--range)\\b"
+    "(?:\\.\\s*|\\[\\s*['\"])(?:(?:satisfies|validRange|maxSatisfying|minSatisfying|simplifyRange|toComparators)\\b|(?:minVersion|gtr|ltr)(?:['\"]\\s*\\])?\\s*\\()",
+    "\\bnew\\s+(?:[\\w$]+\\.)*(?:[sS]em[vV]er)?Range\\s*\\(\\s*[^)\\s]|(?:\\b[sS]em[vV]er\\w*|require\\(\\s*['\"]semver['\"]\\s*\\))\\s*(?:\\??\\.\\s*(?:default\\s*\\.\\s*)?(?:Range|Comparator|intersects|outside|subset|minVersion|gtr|ltr)\\b|(?:\\?\\.)?\\[)|\\.\\s*(?:intersects|outside|subset)\\s*\\([^,]+,",
+    "\\{[^}]*\\b(?:satisfies|validRange|maxSatisfying|minSatisfying|minVersion|simplifyRange|toComparators|Range|Comparator|intersects|outside|subset|gtr|ltr)\\b[^}]*\\}\\s*(?:=\\s*(?:await\\s+)?(?:(?:require|import)\\s*\\(\\s*['\"]semver(?:/[^'\"]*)?['\"]|[sS]em[vV]er\\b)|from\\s*['\"]semver(?:/[^'\"]*)?['\"])",
+    "['\"]semver/(?:functions/satisfies|ranges/[\\w-]+|classes(?:/(?:index|range|comparator))?)(?:\\.js)?['\"]",
+    "(?<![\\w.$])(?:satisfies|validRange|maxSatisfying|minSatisfying|simplifyRange|toComparators|minVersion)\\s*\\(|^\\s*(?:satisfies|validRange|maxSatisfying|minSatisfying|simplifyRange|toComparators)\\s*(?:as\\s+\\w+|:\\s*\\w+)?\\s*,?\\s*$",
+    "\\bsemver(?:\\.js)?(?:@[^\\s'\"]+)?(?![\\w-])[^#;|&]*?(?<![\\w-])(?:-r|--range)(?![\\w-])"
    ],
    "edits": [
     {
@@ -367,8 +371,8 @@
      "file": "api.js",
      "went_off": true,
      "found": [
-      "api.js:2: module.exports = (req, res) => res.json(satisfies('1.2.0', req.query.range));",
-      "api.js:1: const { satisfies } = require('semver');"
+      "api.js:1: const { satisfies } = require('semver');",
+      "api.js:2: module.exports = (req, res) => res.json(satisfies('1.2.0', req.query.range));"
      ]
     },
     {
@@ -396,12 +400,12 @@
   {
    "name": "Flask behind gunicorn, no debugger (Werkzeug comes with Flask)",
    "searches": [
-    "\\bDebuggedApplication\\b|\\bwerkzeug\\.debug\\b|\\bfrom\\s+werkzeug\\s+import\\b.*\\bdebug\\b",
-    "\\brun_simple\\b|\\bimport\\s+werkzeug\\.serving\\b|\\bfrom\\s+werkzeug\\s+import\\b.*\\bserving\\b|\\bfrom\\s+werkzeug\\.serving\\s+import\\s+\\*|-m[\"',\\s]+werkzeug\\.serving\\b",
-    "(?i)(?:\\b\\w*app|\\bapplication|\\bflask|\\bsocketio)(?:\\([^)]*\\))?\\.run\\b",
-    "(?i)\\bflask[\"']?[\\s,]+(?:[\"']?-{1,2}[\\w-]+(?:[=\\s,\"']+[\\w.:/-]+)?[\"']?[\\s,]+)*[\"']?run\\b|\\bFlaskGroup\\b|\\bflask\\.cli\\b.*\\brun_command\\b|\\brunserver(?:_plus)?\\b",
-    "(?i)\\bFLASK_DEBUG\\b|\\bFLASK_ENV\\b.*\\bdevelopment\\b|\\bWERKZEUG_DEBUG_PIN\\b",
-    "(?i)\\buse_debugger\\b|\\buse_evalex\\b|\\bevalex\\s*=|(?:\\b|_)debug[\"']?\\]?\\s*[:=]\\s*[\"']?(?:true|1|yes|on|os\\.|getenv|env|config|settings|bool|int)\\b|(?:\\b|_)debug[\"']?\\]?\\s*[:=]\\s*os\\."
+    "\\bDebuggedApplication\\b|\\bwerkzeug\\.debug\\b|\\bfrom\\s+werkzeug\\s+import\\s+.*\\bdebug\\b",
+    "\\brun_simple\\b|\\bimport\\s+werkzeug\\.serving\\b|\\bwerkzeug\\.serving\\s+import\\s*[(*]|\\bfrom\\s+werkzeug\\s+import\\s+.*\\bserving\\b|-m[\\s\"',]+werkzeug\\b",
+    "(?i)\\b(?:\\w*app\\w*|flask\\w*|server)(?:\\([^)]*\\))?\\.run\\b(?![.\\w-])",
+    "(?i)\\bflask[\"']?[\\s,]+(?:[\"']?-{1,2}[\\w-]+(?:[=\\s,\"']+[\\w.:/()-]+)?[\"']?[\\s,]+)*[\"']?run\\b|\\bflask\\.cli\\s+import\\s+.*\\b(?:run_command|FlaskGroup|main)\\b|\\bFlaskGroup\\b",
+    "(?i)\\bFLASK_(?:DEBUG|ENV)\\b|\\bWERKZEUG_DEBUG_PIN\\b|\\buse_debugger\\b|\\b(?:use_)?evalex\\b|\\bdebug\\s*=\\s*(?!=|False\\b|0\\b|None\\b)\\S|[\"']DEBUG[\"']\\s*\\]?\\s*[:=]\\s*[\"']?(?:True|1)\\b",
+    "(?i)\\bsocketio\\.run\\b|\\bflask[_-]script\\b|\\brunserver_plus\\b|\\.run_server\\s*\\("
    ],
    "edits": [
     {
