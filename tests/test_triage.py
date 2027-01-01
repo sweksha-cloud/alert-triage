@@ -4,7 +4,7 @@ from types import SimpleNamespace as Obj
 
 import pytest
 
-from triage import agents, alerts, cli, code, deps, knowledge, llm, net, report
+from triage import agents, alerts, cli, code, deps, knowledge, llm, net, report, tripwire
 from triage.policy import Policy
 
 NOTES = {"vulnerable_parts": ["risky"], "conditions": ["risky gets outside input"], "safe_when": [], "search_for": ["risky"]}
@@ -275,3 +275,102 @@ def test_accepted_alerts_are_reported_but_not_investigated(tmp_path, monkeypatch
     monkeypatch.setattr(alerts, "find", lambda packages, only=None: [alert])
     results, notes, left, _ = cli.scan(tmp_path, ai=object(), policy=Policy({"accept": [{**RISK, "until": date(2999, 1, 1)}]}))
     assert results == [] and left == 0 and "internal tool" in notes[0]
+
+
+# ---------- tripwires ----------
+
+PLAN = {"watch": [{"pattern": r"\brisky\(", "means": "risky is used now", "examples": ["lib.risky(x)"]}], "keep": [{"path": "app.py", "text": "SAFE = True", "means": "the switch is off"}]}
+
+
+@pytest.fixture
+def quiet_net(monkeypatch):
+    monkeypatch.setattr(net, "get", lambda url, *a, **k: b'{"info": {"requires_dist": ["lib"]}}' if "/helper/" in url else None)
+    monkeypatch.setattr(tripwire.knowledge, "relevant", lambda advisory: [])
+
+
+def cleared(tmp_path, plan, app="SAFE = True\nrisky('fixed')\n"):
+    (tmp_path / "requirements.txt").write_text("lib==1.0\n")
+    (tmp_path / "app.py").write_text(app)
+    package = deps.Package("PyPI", "lib", "1.0", "requirements.txt", direct=True)
+    alert = alerts.Alert("GHSA-1", package, {"summary": "s"}, "HIGH")
+    replies = plan if isinstance(plan, list) else [plan]
+    ai = Obj(ask=lambda *a: replies.pop(0))
+    return tripwire.make(ai, alert, agents.Result("not_affected", "only fixed values"), code.Project(tmp_path, [package]), [package]), alert
+
+
+@pytest.mark.parametrize("name,text,goes_off", [
+    ("app.py", "SAFE = True\n\n# moved down\nrisky('fixed')\n", False),
+    ("app.py", "SAFE = True\nrisky(request.args['x'])\n", True),
+    ("app.py", "risky('fixed')\n", True),
+    ("new.py", "from lib import risky\nrisky(1)\n", True),
+    ("new.py", "print('hello')\n", False),
+    ("notes.md", "never call risky(x)\n", False),
+    ("requirements.txt", "lib==1.1\n", True),
+    ("requirements.txt", "other==1.1\n", False),
+    ("requirements.txt", "lib==1.0\nother==2\n", False),
+    ("requirements.txt", "lib==1.0\nhelper==2\n", True),
+    ("api/requirements.txt", "lib==1.0\n", True),
+])
+def test_a_tripwire_notices_what_matters(tmp_path, quiet_net, name, text, goes_off):
+    (wire, _), _ = cleared(tmp_path, PLAN)
+    tripwire.save(tmp_path, [], [wire], lambda w: False)
+    assert not tripwire.watch(tmp_path, deps.scan(tmp_path)[0], code.Project(tmp_path).files)[0]
+    (tmp_path / name).parent.mkdir(exist_ok=True)
+    (tmp_path / name).write_text(text)
+    went_off, total = tripwire.watch(tmp_path, deps.scan(tmp_path)[0], code.Project(tmp_path).files)
+    assert bool(went_off) == goes_off and total == 1
+
+
+def test_a_search_that_misses_its_own_example_is_sent_back_once(tmp_path, quiet_net):
+    broken = {"watch": [{"pattern": "riskyy", "means": "m", "examples": ["lib.risky(x)"]}], "keep": []}
+    (wire, _), _ = cleared(tmp_path, [broken, PLAN])
+    assert wire
+    (wire, why), _ = cleared(tmp_path, [broken, broken])
+    assert wire is None and "misses its own example" in why
+
+
+@pytest.mark.parametrize("plan", [
+    {"watch": [], "keep": []},
+    {"watch": [{"pattern": ".*", "means": "m", "examples": ["x"]}], "keep": []},
+    {"watch": [{"pattern": "(", "means": "m", "examples": ["("]}], "keep": []},
+    {"watch": PLAN["watch"], "keep": [{"path": "app.py", "text": "not there", "means": "m"}]},
+])
+def test_useless_tripwires_are_refused(tmp_path, quiet_net, plan):
+    assert cleared(tmp_path, [plan, plan])[0][0] is None
+
+
+def test_an_upgraded_parent_goes_off(tmp_path):
+    def packages(version):
+        return [deps.Package("PyPI", "lib", "1.0", "uv.lock", parents={"helper"}), deps.Package("PyPI", "helper", version, "uv.lock")]
+    wire = {**{k: "" for k in ("id", "version", "lockfile")}, "package": "lib", "watch": [], "keep": []}
+    wire["copies"], wire["parents"] = (sorted(map(list, s)) for s in tripwire.installed(packages("1"), "lib"))
+    assert not tripwire.tripped(wire, packages("1"), {})
+    assert tripwire.tripped(wire, packages("2"), {})
+
+
+def test_two_versions_side_by_side_stay_quiet():
+    both = [deps.Package("npm", "lib", v, "package-lock.json") for v in ("1.0", "2.0")]
+    copies, parents = tripwire.installed(both, "lib")
+    assert not tripwire.tripped({"package": "lib", "copies": sorted(map(list, copies)), "parents": [], "watch": [], "keep": []}, both, {})
+
+
+@pytest.mark.parametrize("found,verdict,only,left", [
+    (["GHSA-1", "GHSA-2"], "not_affected", None, ["GHSA-1", "GHSA-2"]),
+    (["GHSA-1", "GHSA-2"], "affected", ["GHSA-1"], ["GHSA-2"]),
+    ([], "", ["GHSA-1"], ["GHSA-2"]),           # upgraded to a fixed version
+    ([], "", None, []),
+])
+def test_arming_again_updates_only_what_changed(tmp_path, quiet_net, monkeypatch, found, verdict, only, left):
+    (wire, _), alert = cleared(tmp_path, PLAN)
+    tripwire.save(tmp_path, [], [wire, {**wire, "id": "GHSA-2"}], lambda w: False)
+    every = [alerts.Alert(i, alert.package, {}, "HIGH") for i in found]
+    monkeypatch.setattr(alerts, "find", lambda packages, only=None: [a for a in every if not only or a.id in only])
+    monkeypatch.setattr(cli, "remembered", lambda *a: agents.Result(verdict, "why"))
+    cli.scan(tmp_path, only, ai=Obj(ask=lambda *a: PLAN), arm=True)
+    assert [w["id"] for w in tripwire.load(tmp_path)] == left
+
+
+def test_a_broken_tripwire_file_is_an_error_not_a_pass(tmp_path):
+    (tmp_path / tripwire.NAME).write_text('{"tripwires": [{"id": "x"}]}')
+    with pytest.raises(ValueError, match="can't be read"):
+        tripwire.load(tmp_path)

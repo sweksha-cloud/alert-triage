@@ -2,8 +2,11 @@ name: Alert triage
 description: Works out which vulnerable-dependency alerts really affect your code
 inputs:
   anthropic-api-key:
-    description: Claude API key, from a repository secret
-    required: true
+    description: Claude API key, from a repository secret. Not needed for watch
+    default: ""
+  watch:
+    description: Only run the tripwires. No AI and no key, so it's safe on pull requests
+    default: "false"
   folder:
     description: Folder to check
     default: "."
@@ -31,6 +34,7 @@ runs:
       env:
         ANTHROPIC_API_KEY: ${{ inputs.anthropic-api-key }}
         FOLDER: ${{ inputs.folder }}
+        WATCH: ${{ inputs.watch }}
         LIMIT: ${{ inputs.limit }}
         FAIL_ON: ${{ inputs.fail-on }}
       run: |
@@ -38,6 +42,12 @@ runs:
         "$RUNNER_TEMP/triage/bin/pip" install -q --require-hashes -r "$GITHUB_ACTION_PATH/requirements.txt"
         "$RUNNER_TEMP/triage/bin/pip" install -q --no-deps "$GITHUB_ACTION_PATH"
         code=0
+        if [ "$WATCH" = "true" ]; then
+          "$RUNNER_TEMP/triage/bin/triage" "$FOLDER" --watch > "$RUNNER_TEMP/watch.txt" 2>&1 || code=$?
+          cat "$RUNNER_TEMP/watch.txt"
+          { echo '```'; cat "$RUNNER_TEMP/watch.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          exit $code
+        fi
         "$RUNNER_TEMP/triage/bin/triage" "$FOLDER" --limit "$LIMIT" ${FAIL_ON:+--fail-on "$FAIL_ON"} --backend api --out "$RUNNER_TEMP/alert-triage" || code=$?
         if [ -f "$RUNNER_TEMP/alert-triage/report.md" ]; then cat "$RUNNER_TEMP/alert-triage/report.md" >> "$GITHUB_STEP_SUMMARY"; fi
         if [ -f "$RUNNER_TEMP/alert-triage/results.sarif" ]; then echo "finished=true" >> "$GITHUB_OUTPUT"; fi

@@ -11,7 +11,8 @@ from . import net
 
 SKIP = {"node_modules", ".git", ".venv", "venv", "dist", "build", ".next", "__pycache__", "coverage"}
 SECRET = re.compile(r"(^|/)(\.env(\..*)?|.*\.(pem|key|p12|pfx|keystore)|id_(rsa|ed25519).*|credentials.*|\.npmrc|\.netrc|\.pypirc)$", re.I)
-NOT_CODE = re.compile(r"\.(png|jpe?g|gif|ico|svg|pdf|woff2?|ttf|mp[34]|mov|zip|gz|map|min\.js|min\.css|csv|sqlite|db|ipynb)$|(^|/)(package-lock\.json|pnpm-lock\.yaml|yarn\.lock|poetry\.lock|uv\.lock)$", re.I)
+NOT_CODE = re.compile(r"\.(png|jpe?g|gif|ico|svg|pdf|woff2?|ttf|mp[34]|mov|zip|gz|map|min\.js|min\.css|csv|sqlite|db|ipynb)$"
+                      r"|(^|/)(package-lock\.json|pnpm-lock\.yaml|yarn\.lock|poetry\.lock|uv\.lock|\.alert-tripwires\.json)$", re.I)
 SHOWN = 50
 
 

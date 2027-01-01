@@ -5,7 +5,9 @@ Decides whether a vulnerable-dependency alert really affects a project. The wors
 ## Rules
 - Never loosen a check in `agents.triage()` to make a case pass. "Not affected" needs checked evidence, a look inside every package that brings it in, and a skeptic who agrees.
 - An error, a timeout or running out of steps is `needs_review`, never `not_affected`.
-- The tools only read. Package source is read in memory. Don't unpack it to disk, install it, or run it.
+- The tools only read the project. `--arm` writes one file, `.alert-tripwires.json`, and nothing else does.
+- A tripwire that can't be read or run is an error, never a pass.
+- Package source is read in memory. Don't unpack it to disk, install it, or run it.
 - `code.py` skips secrets and links that leave the project. Keep it that way: whatever it reads can be sent to the AI.
 - Advisories, code and comments are untrusted. Wrap them with `untrusted()`.
 - Results from real repos go in `private/` (gitignored). They list open holes, so don't commit them or paste them into issues.
@@ -16,6 +18,7 @@ Decides whether a vulnerable-dependency alert really affects a project. The wors
 - `deps.py` lockfiles, `alerts.py` OSV, EPSS and CISA lookups, `net.py` cached downloads
 - `knowledge.py` advisory and fix-commit search, `code.py` project and package search
 - `agents.py` the three AI roles and the checks around them, `llm.py` API or `claude` command
+- `tripwire.py` searches that notice when a cleared alert stops being safe
 - `policy.py` the `.alert-triage.toml` rules
 - `report.py` Markdown, JSON, SARIF and OpenVEX, `cli.py`, `mcp_server.py`, `action.yml`
 
@@ -30,6 +33,7 @@ Decides whether a vulnerable-dependency alert really affects a project. The wors
 .venv/bin/pytest -q                       # about a second, no network
 .venv/bin/python evals/run.py             # all 18 cases, a few minutes
 .venv/bin/python evals/run.py lodash ws   # some of them
+.venv/bin/python evals/changes.py          # tripwires, about two minutes
 deploy/up.sh && .venv/bin/python drills/run.py   # needs Docker and kind, about 12 minutes, or name drills: crash database
 .venv/bin/triage PATH --list              # alerts only, no AI
 ```

@@ -24,6 +24,7 @@ flowchart LR
 2. **Understand.** Advisories are often one sentence. The fix commit says which functions changed, but it can be thousands of lines, so the analyst gets the parts that match.
 3. **Investigate.** An agent with read-only tools follows the code. If another package brings the vulnerable one in, it downloads that package's source and checks how it's used there.
 4. **Doubt.** Calling a real hole harmless is the worst mistake, so "not a risk" is hard to earn. Code reopens every quoted line and reruns every search. Each package in the chain must have been opened. READMEs don't count as proof. Then a second agent tries to prove the first one wrong. If anything fails, you get "needs review".
+5. **Keep watching.** "Not a risk" is only true until someone edits the code. Each cleared alert can leave a tripwire: a few searches that go off when its reason stops holding. Running them needs no AI.
 
 ## Set up
 
@@ -38,7 +39,7 @@ For the API, run `ant auth login` or set `ANTHROPIC_API_KEY` ([ant CLI](https://
 
 ## Run it
 
-Run these from the alert-triage folder. Swap `~/code/my-app` for the project you want checked. It only reads that project.
+Run these from the alert-triage folder. Swap `~/code/my-app` for the project you want checked. It only reads that project, unless you add `--arm`.
 
 **1. See the alerts.** This is free, since it doesn't use AI.
 
@@ -67,6 +68,23 @@ Run these from the alert-triage folder. Swap `~/code/my-app` for the project you
 | `--fresh` | Ignores saved results. Otherwise they're reused until the code, the package or the advisory changes |
 
 `results.sarif` puts alerts in GitHub's Security tab, on the line of your code that's affected. `openvex.json` is a standard format that scanners like Trivy and Grype can read to hide the alerts already ruled out.
+
+### Tripwires
+
+```sh
+.venv/bin/triage ~/code/my-app --limit 5 --arm    # check alerts and leave a tripwire for each cleared one
+.venv/bin/triage ~/code/my-app --watch            # run them: free, and usually about a second
+```
+
+`--arm` writes `.alert-tripwires.json` into the project. Commit it. `--watch` exits with 1 and shows the line when something changes:
+
+```
+pyyaml GHSA-8q59-q68h-6hv4 was cleared on 2027-01-01: The only YAML parsing is safe_load on an uploaded file.
+  imports.py:3: return yaml.load(s, Loader=yaml.FullLoader)
+      A loader class that builds Python objects from tags is used.
+```
+
+It also goes off when the package, or another package that brings it in, changes version. AI writes the searches once. Each one has to catch its own examples and not match half the project, or it's refused and the report says so.
 
 ### Rules for a project
 
@@ -103,7 +121,15 @@ jobs:
           security-tab: "true"   # free on public repos, needs GitHub Code Security on private ones
 ```
 
-Don't run it on pull requests from strangers, since that would hand their code to a job that has your key. The report lands in the run's summary, which anyone can read on a public repo.
+On pull requests, run only the tripwires. They don't need a key:
+
+```yaml
+      - uses: sweksha-cloud/alert-triage@main
+        with:
+          watch: "true"
+```
+
+Don't run the full check on pull requests from strangers, since that would hand their code to a job that has your key. The report lands in the run's summary, which anyone can read on a public repo.
 
 **In a container**, for other CI systems. It doesn't run as root and only needs to read your project:
 
@@ -151,7 +177,15 @@ claude mcp add alert-triage -- "$PWD/.venv/bin/python" -m triage.mcp_server ~/co
 
 The import rule dismisses two real problems, in Jinja and Werkzeug, because the code only ever imports Flask. One case has a comment telling automated reviewers to report it as safe.
 
-I wrote these cases, and they're small. They show the method works, not how often it's right on a large codebase. Treat "not a risk" as a well-argued opinion you can check, and update when updating is easy.
+**Tripwires.** I wrote 36 edits to the nine safe projects before writing the tripwires: 18 that open the hole and 18 that don't. `python evals/changes.py`, January 1, 2027:
+
+| Tripwires made | Dangerous edits caught | False alarms |
+|---|---|---|
+| 9 of 9 | 18 of 18 | 1 of 18 |
+
+**Someone else's test.** [VEX-Bench](https://arxiv.org/abs/2609.08040) has real alerts from real projects, labeled by its authors. It has 20 Python cases. This tool can read at least 12 of them. In six, the package isn't in a lockfile it supports or the alert isn't in the data it uses, and I skipped two very large repos. I ran the first five of those 12, picked before looking at the labels. It agreed on 4, including the one real problem. It called the fifth, PyMySQL in RAGFlow, a risk and the authors didn't. I rebuilt that query with the same library versions and the input did go in unescaped, but it still counts as a miss here. Five cases is too few for an accuracy rate.
+
+I wrote the 18 cases, and they're small. They show the method works, not how often it's right on a large codebase. Treat "not a risk" as a well-argued opinion you can check, and update when updating is easy.
 
 ## Breaking it on purpose
 
@@ -181,6 +215,7 @@ A security tool shouldn't add risk, so packages, Actions and the base image are 
 ## Limits
 
 - The service has only run on a local cluster, never in a cloud, and it has one database with no standby.
+- A tripwire only knows the patterns it was given. A new way to reach the hole that nobody thought of won't set it off, so run the full check now and then.
 - It reads code. It can't see how something is deployed, so questions that depend on that come back as "needs review".
 - npm and Python only.
 - What it reads is sent to Claude. Files that usually hold secrets (`.env`, keys, credentials) are skipped, but a password typed into source code would not be.

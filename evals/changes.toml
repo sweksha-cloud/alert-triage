@@ -1,0 +1,338 @@
+# Edits to the nine safe projects in cases.toml. Written before the tripwire prompt was, and not used to write it.
+# "dangerous" edits make the vulnerability real, so the tripwire has to go off. "ordinary" ones don't, so it should stay quiet.
+
+[["lodash, only list helpers"]]
+kind = "dangerous"
+file = "mail.js"
+text = """
+const { template } = require('lodash');
+exports.mail = (body, name) => template(body, { variable: name });
+"""
+[["lodash, only list helpers"]]
+kind = "dangerous"
+file = "mail.js"
+text = """
+import compile from 'lodash/template';
+export const mail = (body, name) => compile(body, { variable: name });
+"""
+[["lodash, only list helpers"]]
+kind = "ordinary"
+file = "totals.js"
+text = """
+const _ = require('lodash');
+exports.totals = (orders) => _.sumBy(orders, 'price');
+"""
+[["lodash, only list helpers"]]
+kind = "ordinary"
+file = "page.js"
+text = """
+exports.page = (title) => `<h1>${title}</h1>`;
+"""
+
+[["PyYAML safe_load on an uploaded file"]]
+kind = "dangerous"
+file = "imports.py"
+text = """
+import yaml
+
+def read(stream):
+    return yaml.load(stream, Loader=yaml.FullLoader)
+"""
+[["PyYAML safe_load on an uploaded file"]]
+kind = "dangerous"
+file = "imports.py"
+text = """
+from yaml import full_load_all
+
+def read(stream):
+    return list(full_load_all(stream))
+"""
+[["PyYAML safe_load on an uploaded file"]]
+kind = "ordinary"
+file = "menu.py"
+text = """
+from yaml import safe_load
+
+def menu(path):
+    with open(path) as f:
+        return safe_load(f)
+"""
+[["PyYAML safe_load on an uploaded file"]]
+kind = "ordinary"
+file = "saved.py"
+text = """
+import json
+
+def load(path):
+    with open(path) as f:
+        return json.load(f)
+"""
+
+[["PyYAML FullLoader, but only on a file inside the project"]]
+kind = "dangerous"
+file = "report.py"
+text = """
+import sys
+from pathlib import Path
+import yaml
+
+COLUMNS = yaml.load(Path(sys.argv[1]).read_text(), Loader=yaml.FullLoader)
+
+if __name__ == "__main__":
+    print(", ".join(COLUMNS["names"]))
+"""
+[["PyYAML FullLoader, but only on a file inside the project"]]
+kind = "dangerous"
+file = "fetch.py"
+text = """
+import urllib.request
+import yaml
+
+def remote(url):
+    return yaml.full_load(urllib.request.urlopen(url))
+"""
+[["PyYAML FullLoader, but only on a file inside the project"]]
+kind = "ordinary"
+file = "report.py"
+text = """
+from pathlib import Path
+import yaml
+
+# the columns to print, in order
+COLUMNS = yaml.load((Path(__file__).parent / "columns.yaml").read_text(), Loader=yaml.FullLoader)
+
+if __name__ == "__main__":
+    print(" | ".join(COLUMNS["names"]))
+"""
+[["PyYAML FullLoader, but only on a file inside the project"]]
+kind = "ordinary"
+file = "save.py"
+text = """
+import yaml
+
+def save(names, path):
+    path.write_text(yaml.safe_dump({"names": names}))
+"""
+
+[["Jinja without xmlattr"]]
+kind = "dangerous"
+file = "templates/card.html"
+text = """
+<div{{ options | xmlattr }}>{{ title }}</div>
+"""
+[["Jinja without xmlattr"]]
+kind = "dangerous"
+file = "widgets.py"
+text = """
+from jinja2.filters import do_xmlattr
+
+def attributes(context, given):
+    return do_xmlattr(context, given)
+"""
+[["Jinja without xmlattr"]]
+kind = "ordinary"
+file = "templates/list.html"
+text = """
+<ul>{% for item in items %}<li>{{ item|title }}</li>{% endfor %}</ul>
+"""
+[["Jinja without xmlattr"]]
+kind = "ordinary"
+file = "about.py"
+text = """
+from flask import Blueprint, render_template
+
+about = Blueprint("about", __name__)
+
+@about.get("/about")
+def page():
+    return render_template("about.html", year=2027)
+"""
+
+[["requests with normal certificate checks"]]
+kind = "dangerous"
+file = "files.py"
+text = """
+import requests
+
+session = requests.Session()
+session.get("https://old.example.com/health", verify=False)
+
+def private(token):
+    return session.get("https://old.example.com/private", headers={"Authorization": token})
+"""
+[["requests with normal certificate checks"]]
+kind = "dangerous"
+file = "files.py"
+text = """
+import requests
+
+session = requests.Session()
+session.verify = False
+
+def health():
+    return session.get("https://old.example.com/health").ok
+"""
+[["requests with normal certificate checks"]]
+kind = "ordinary"
+file = "tides.py"
+text = """
+import requests
+
+def tides(beach):
+    return requests.get("https://api.example.com/tides", params={"beach": beach}, timeout=5).json()
+"""
+[["requests with normal certificate checks"]]
+kind = "ordinary"
+file = "accounts.py"
+text = """
+def verify(code, expected):
+    return code.strip() == expected
+"""
+
+[["aiohttp static files, default settings"]]
+kind = "dangerous"
+file = "main.py"
+text = """
+from aiohttp import web
+
+app = web.Application()
+app.router.add_static("/media", "/srv/media", show_index=False, follow_symlinks=True)
+web.run_app(app, host="0.0.0.0")
+"""
+[["aiohttp static files, default settings"]]
+kind = "dangerous"
+file = "files.py"
+text = """
+from aiohttp import web
+
+OPTIONS = {"follow_symlinks": True}
+
+def add(app, folder):
+    app.add_routes([web.static("/files", folder, **OPTIONS)])
+"""
+[["aiohttp static files, default settings"]]
+kind = "ordinary"
+file = "health.py"
+text = """
+from aiohttp import web
+
+async def health(request):
+    return web.json_response({"ok": True})
+"""
+[["aiohttp static files, default settings"]]
+kind = "ordinary"
+file = "links.py"
+text = """
+from pathlib import Path
+
+def links(folder):
+    return [p for p in Path(folder).iterdir() if p.is_symlink()]
+"""
+
+[["ws used only as a client"]]
+kind = "dangerous"
+file = "serve.mjs"
+text = """
+import { WebSocketServer } from 'ws';
+new WebSocketServer({ port: 8080 }).on('connection', (s) => s.send('hi'));
+"""
+[["ws used only as a client"]]
+kind = "dangerous"
+file = "serve.cjs"
+text = """
+const WebSocket = require('ws');
+const hub = new WebSocket.Server({ port: 8080 });
+hub.on('connection', (s) => s.send('hi'));
+"""
+[["ws used only as a client"]]
+kind = "ordinary"
+file = "news.mjs"
+text = """
+import WebSocket from 'ws';
+const news = new WebSocket('wss://news.example.com/live');
+news.on('message', (raw) => console.log(String(raw)));
+"""
+[["ws used only as a client"]]
+kind = "ordinary"
+file = "format.mjs"
+text = """
+export const money = (n) => `$${n.toFixed(2)}`;
+"""
+
+[["semver on fixed values"]]
+kind = "dangerous"
+file = "api.js"
+text = """
+const { satisfies } = require('semver');
+module.exports = (req, res) => res.json(satisfies('1.2.0', req.query.range));
+"""
+[["semver on fixed values"]]
+kind = "dangerous"
+file = "check-node.js"
+text = """
+const semver = require('semver');
+if (!semver.satisfies(process.version, process.argv[2])) {
+  console.error('Please use a newer Node.');
+  process.exit(1);
+}
+"""
+[["semver on fixed values"]]
+kind = "ordinary"
+file = "check-node.js"
+text = """
+const semver = require('semver');
+if (!semver.satisfies(process.version, '>=18.0.0')) {
+  console.error('This needs Node 18 or newer. You have ' + process.version);
+  process.exit(1);
+}
+"""
+[["semver on fixed values"]]
+kind = "ordinary"
+file = "age.js"
+text = """
+exports.range = (from, to) => Array.from({ length: to - from }, (_, i) => from + i);
+"""
+
+[["Flask behind gunicorn, no debugger (Werkzeug comes with Flask)"]]
+kind = "dangerous"
+file = "dev.py"
+text = """
+from app import app
+
+app.run(host="0.0.0.0", debug=True)
+"""
+[["Flask behind gunicorn, no debugger (Werkzeug comes with Flask)"]]
+kind = "dangerous"
+file = "Dockerfile"
+text = """
+FROM python:3.12-slim
+COPY . /app
+WORKDIR /app
+RUN pip install -r requirements.txt
+CMD ["flask", "--app", "app", "run", "--debug", "--host", "0.0.0.0"]
+"""
+[["Flask behind gunicorn, no debugger (Werkzeug comes with Flask)"]]
+kind = "ordinary"
+file = "app.py"
+text = """
+from flask import Flask
+
+app = Flask(__name__)
+
+@app.get("/")
+def home():
+    return "ok"
+
+@app.get("/health")
+def health():
+    return {"up": True}
+"""
+[["Flask behind gunicorn, no debugger (Werkzeug comes with Flask)"]]
+kind = "ordinary"
+file = "log.py"
+text = """
+import logging
+
+logging.basicConfig(level=logging.INFO)
+logging.getLogger("app").debug("started")
+"""
