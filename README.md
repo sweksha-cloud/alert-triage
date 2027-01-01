@@ -70,7 +70,7 @@ jobs:
       security-events: write   # for the Security tab
     steps:
       - uses: actions/checkout@v4
-      - uses: OWNER/alert-triage@main
+      - uses: sweksha-cloud/alert-triage@main
         with:
           anthropic-api-key: ${{ secrets.ANTHROPIC_API_KEY }}
           security-tab: "true"   # free on public repos, needs GitHub Code Security on private ones
