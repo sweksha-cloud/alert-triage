@@ -183,7 +183,14 @@ The import rule dismisses two real problems, in Jinja and Werkzeug, because the 
 |---|---|---|
 | 9 of 9 | 18 of 18 | 1 of 18 |
 
-**Someone else's test.** [VEX-Bench](https://arxiv.org/abs/2609.08040) has real alerts from real projects, labeled by its authors. It has 20 Python cases. This tool can read at least 12 of them. In six, the package isn't in a lockfile it supports or the alert isn't in the data it uses, and I skipped two very large repos. I ran the first five of those 12, picked before looking at the labels. It agreed on 4, including the one real problem. It called the fifth, PyMySQL in RAGFlow, a risk and the authors didn't. I rebuilt that query with the same library versions and the input did go in unescaped, but it still counts as a miss here. Five cases is too few for an accuracy rate.
+**Someone else's test.** [VEX-Bench](https://arxiv.org/abs/2609.08040) has real alerts from real projects, labeled by its authors. It has 20 Python cases. This tool can read at least 12 of them. In six, the package isn't in a lockfile it supports or the alert isn't in the data it uses, and I skipped two very large repos. I ran all 12 once, without changing anything in between:
+
+| The authors say | This tool said the same | Needs review | Said the opposite |
+|---|---|---|---|
+| Real problem (3) | 3 | 0 | 0 |
+| Not a problem (9) | 6 | 1 | 2 |
+
+It never dismissed a real one. Both false alarms are in RAGFlow. One is a debugger that only runs with `--debug`, so that's a fair miss. The other is PyMySQL: I rebuilt that query with the same library versions and the input did go in unescaped, but it still counts as a miss here. Twelve cases, three of them real, is too few for an accuracy rate.
 
 I wrote the 18 cases, and they're small. They show the method works, not how often it's right on a large codebase. Treat "not a risk" as a well-argued opinion you can check, and update when updating is easy.
 
