@@ -1,0 +1,11 @@
+# The same setup with AI turned off and a small made-up repo to scan, for drills and CI. No key needed.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: triage
+resources: [../k8s, fixtures.yaml]
+configMapGenerator:
+  - name: triage
+    behavior: merge
+    literals: [ALLOWED_OWNERS=demo, AI_BACKEND=none, DRILL_SECONDS=3, "GIT_BASE=git://fixtures/"]
+images:
+  - {name: triage, newName: alert-triage, newTag: dev}

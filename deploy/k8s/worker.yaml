@@ -1,0 +1,51 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: worker}
+spec:
+  # no replica count here: the autoscaler owns it
+  selector: {matchLabels: {app: worker}}
+  template:
+    metadata: {labels: {app: worker}}
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 30
+      securityContext: {runAsNonRoot: true, runAsUser: 10001, runAsGroup: 10001, fsGroup: 10001, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: worker
+          image: triage
+          command: [python, -m, triage.worker]
+          envFrom: [{secretRef: {name: triage}}, {configMapRef: {name: triage}}]
+          ports: [{name: metrics, containerPort: 9000}]
+          livenessProbe: {httpGet: {path: /metrics, port: metrics}, periodSeconds: 15, timeoutSeconds: 5}
+          resources: {requests: {cpu: 100m, memory: 160Mi}, limits: {memory: 768Mi}}
+          securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+          volumeMounts: [{name: tmp, mountPath: /tmp}]
+      volumes: [{name: tmp, emptyDir: {sizeLimit: 1Gi}}]
+---
+# Scales on how much work is waiting, which processor use wouldn't show: workers mostly wait on the network.
+apiVersion: keda.sh/v1alpha1
+kind: TriggerAuthentication
+metadata: {name: queue}
+spec:
+  secretTargetRef: [{parameter: connection, name: triage, key: DATABASE_URL}]
+---
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata: {name: worker}
+spec:
+  scaleTargetRef: {name: worker}
+  minReplicaCount: 1
+  maxReplicaCount: 6
+  advanced:
+    horizontalPodAutoscalerConfig:
+      behavior:
+        scaleUp: {stabilizationWindowSeconds: 0, policies: [{type: Pods, value: 5, periodSeconds: 15}]}
+        # wait a minute before shrinking, so a short pause doesn't stop workers that are needed again right away
+        scaleDown: {stabilizationWindowSeconds: 60}
+  fallback: {failureThreshold: 3, replicas: 2}
+  triggers:
+    - type: postgresql
+      authenticationRef: {name: queue}
+      metadata:
+        query: "select count(*) from scans where status = 'running' or (status = 'queued' and run_after <= now())"
+        targetQueryValue: "3"

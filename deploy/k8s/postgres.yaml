@@ -1,0 +1,39 @@
+apiVersion: v1
+kind: Service
+metadata: {name: postgres}
+spec:
+  clusterIP: None
+  selector: {app: postgres}
+  ports: [{port: 5432}]
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata: {name: postgres}
+spec:
+  serviceName: postgres
+  replicas: 1
+  selector: {matchLabels: {app: postgres}}
+  template:
+    metadata: {labels: {app: postgres}}
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 60
+      securityContext: {runAsNonRoot: true, runAsUser: 70, runAsGroup: 70, fsGroup: 70, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: postgres
+          image: postgres:18.7-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
+          env:
+            - {name: POSTGRES_DB, value: triage}
+            - {name: POSTGRES_USER, value: triage}
+            - {name: POSTGRES_PASSWORD, valueFrom: {secretKeyRef: {name: triage, key: POSTGRES_PASSWORD}}}
+            - {name: PGDATA, value: /data/pg}
+          ports: [{containerPort: 5432}]
+          readinessProbe: {exec: {command: [pg_isready, -U, triage, -h, 127.0.0.1]}, periodSeconds: 3}
+          lifecycle: {preStop: {exec: {command: [pg_ctl, stop, -m, fast, -D, /data/pg]}}}
+          resources: {requests: {cpu: 50m, memory: 96Mi}, limits: {memory: 384Mi}}
+          securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+          volumeMounts: [{name: data, mountPath: /data}, {name: run, mountPath: /var/run/postgresql}, {name: tmp, mountPath: /tmp}]
+      volumes: [{name: run, emptyDir: {}}, {name: tmp, emptyDir: {}}]
+  volumeClaimTemplates:
+    - metadata: {name: data}
+      spec: {accessModes: [ReadWriteOnce], resources: {requests: {storage: 1Gi}}}

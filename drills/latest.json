@@ -1,0 +1,60 @@
+{
+ "date": "2026-12-31",
+ "drills": {
+  "crash": {
+   "passed": true,
+   "what happened": "another attempt finished the scan",
+   "recovered in": "37s"
+  },
+  "shutdown": {
+   "passed": true,
+   "what happened": "the worker handed the scan back before stopping",
+   "recovered in": "6s"
+  },
+  "database": {
+   "passed": true,
+   "what happened": "requests got a clear try-again answer, and no pod restarted",
+   "answers": {
+    "202": 19,
+    "503": 9
+   },
+   "working again after the database returned": "6s",
+   "accepted scans finished": "19 of 19"
+  },
+  "good-release": {
+   "passed": true,
+   "what happened": "nobody noticed",
+   "answers": {
+    "202": 85
+   },
+   "accepted scans finished": "85 of 85"
+  },
+  "bad-release": {
+   "passed": true,
+   "what happened": "the old version kept serving and was put back automatically",
+   "noticed and undone in": "51s",
+   "answers": {
+    "202": 248
+   },
+   "accepted scans finished": "248 of 248"
+  },
+  "break-in": {
+   "passed": true,
+   "what happened": "it reached the database and public websites, and nothing else",
+   "blocked": "other services, the Kubernetes API, metrics, cloud credentials, its own files, a privileged pod"
+  },
+  "backup": {
+   "passed": true,
+   "what happened": "restored 355 scans into an empty database, matching the live count",
+   "took": "18s"
+  },
+  "burst": {
+   "passed": true,
+   "what happened": "workers went from 1 to 6 in 16s",
+   "all accepted in": "0.1s",
+   "all done in": "96s",
+   "finished": "150 of 150",
+   "most attempts": 1
+  }
+ }
+}

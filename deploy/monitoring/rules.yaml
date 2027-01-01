@@ -1,0 +1,45 @@
+# The promise: 99% of scans finish within ten minutes of being asked for, measured over 30 days.
+# That leaves an error budget of 1%. The alerts go by how fast that budget is being used up, so one
+# slow scan at night wakes nobody, and a real outage is noticed in minutes.
+groups:
+  - name: promise
+    interval: 15s
+    rules:
+      - {record: "triage:broken:ratio5m", expr: 'sum(rate(triage_promise_total{kept="no"}[5m])) / (sum(rate(triage_promise_total[5m])) > 0)'}
+      - {record: "triage:broken:ratio30m", expr: 'sum(rate(triage_promise_total{kept="no"}[30m])) / (sum(rate(triage_promise_total[30m])) > 0)'}
+      - {record: "triage:broken:ratio1h", expr: 'sum(rate(triage_promise_total{kept="no"}[1h])) / (sum(rate(triage_promise_total[1h])) > 0)'}
+      - {record: "triage:broken:ratio6h", expr: 'sum(rate(triage_promise_total{kept="no"}[6h])) / (sum(rate(triage_promise_total[6h])) > 0)'}
+      - alert: PromiseBreakingFast
+        # at this speed a month's budget is gone in about two days
+        expr: triage:broken:ratio5m > 0.144 and triage:broken:ratio1h > 0.144
+        for: 1m
+        labels: {severity: page}
+        annotations: {summary: "{{ $value | humanizePercentage }} of scans are late or failing", runbook: docs/runbook.md#scans-are-late-or-failing}
+      - alert: PromiseBreakingSlowly
+        expr: triage:broken:ratio30m > 0.06 and triage:broken:ratio6h > 0.06
+        for: 15m
+        labels: {severity: ticket}
+        annotations: {summary: "{{ $value | humanizePercentage }} of scans are late or failing", runbook: docs/runbook.md#scans-are-late-or-failing}
+  - name: causes
+    rules:
+      # The promise only counts scans that end. If nothing ends, this one speaks up.
+      - alert: QueueStuck
+        expr: max(triage_oldest_unfinished_seconds) > 600
+        for: 1m
+        labels: {severity: page}
+        annotations: {summary: "The oldest scan has waited {{ $value | humanizeDuration }}", runbook: docs/runbook.md#the-queue-is-stuck}
+      - alert: ScansGivenUp
+        expr: max(triage_queue{state="dead"}) > 0
+        for: 5m
+        labels: {severity: ticket}
+        annotations: {summary: "{{ $value }} scans were given up on today", runbook: docs/runbook.md#scans-were-given-up-on}
+      - alert: WebDown
+        expr: (count(up{job="web"} == 1) or vector(0)) < 1
+        for: 1m
+        labels: {severity: page}
+        annotations: {summary: "No web pod is answering", runbook: docs/runbook.md#the-website-is-down}
+      - alert: DatabaseUnreachable
+        expr: absent(triage_queue{state="queued"}) and on() count(up{job="web"} == 1) > 0
+        for: 1m
+        labels: {severity: page}
+        annotations: {summary: "The web pods can't reach the database", runbook: docs/runbook.md#the-database-is-unreachable}

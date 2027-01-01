@@ -1,0 +1,50 @@
+# Every night: dump the database, then restore the dump into a throwaway one and count the rows.
+# A backup nobody has restored is only a hope.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: {name: backups}
+spec: {accessModes: [ReadWriteOnce], resources: {requests: {storage: 1Gi}}}
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata: {name: backup}
+spec:
+  schedule: "30 9 * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 2
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      activeDeadlineSeconds: 900
+      template:
+        metadata: {labels: {app: backup}}
+        spec:
+          automountServiceAccountToken: false
+          restartPolicy: Never
+          securityContext: {runAsNonRoot: true, runAsUser: 70, runAsGroup: 70, fsGroup: 70, seccompProfile: {type: RuntimeDefault}}
+          containers:
+            - name: backup
+              image: postgres:18.7-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
+              env:
+                - {name: PGPASSWORD, valueFrom: {secretKeyRef: {name: triage, key: POSTGRES_PASSWORD}}}
+              command: [sh, -euc]
+              args:
+                - |
+                  file=/backups/triage-$(date -u +%Y%m%dT%H%M%S).dump
+                  pg_dump -h postgres -U triage -Fc triage > "$file.part"
+                  initdb -D /tmp/db -U triage --auth=trust >/dev/null
+                  pg_ctl -D /tmp/db -o "-k /tmp -c listen_addresses=''" -w start >/dev/null
+                  createdb -h /tmp -U triage check
+                  pg_restore -h /tmp -U triage -d check --exit-on-error "$file.part"
+                  rows=$(psql -h /tmp -U triage -d check -Atc "select count(*) from scans")
+                  tables=$(psql -h /tmp -U triage -d check -Atc "select count(*) from migrations")
+                  pg_ctl -D /tmp/db -m immediate stop >/dev/null
+                  [ "$tables" -ge 1 ]
+                  mv "$file.part" "$file"
+                  echo "restored $rows scans from $file"
+                  ls -1t /backups/*.dump | tail -n +15 | xargs -r rm --
+              resources: {requests: {cpu: 50m, memory: 64Mi}, limits: {memory: 384Mi}}
+              securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+              volumeMounts: [{name: backups, mountPath: /backups}, {name: tmp, mountPath: /tmp}]
+          volumes: [{name: backups, persistentVolumeClaim: {claimName: backups}}, {name: tmp, emptyDir: {sizeLimit: 1Gi}}]

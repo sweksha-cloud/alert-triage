@@ -1,0 +1,44 @@
+rule_files: [rules.yaml]
+evaluation_interval: 15s
+tests:
+  - name: a bad hour pages someone within minutes
+    interval: 1m
+    input_series:
+      - {series: 'triage_promise_total{kept="no",pod="a"}', values: '0x60 0+3x60'}
+      - {series: 'triage_promise_total{kept="yes",pod="a"}', values: '0+10x120'}
+    alert_rule_test:
+      - {eval_time: 60m, alertname: PromiseBreakingFast, exp_alerts: []}
+      - eval_time: 110m
+        alertname: PromiseBreakingFast
+        exp_alerts: [{exp_labels: {severity: page}, exp_annotations: {summary: "23.08% of scans are late or failing", runbook: "docs/runbook.md#scans-are-late-or-failing"}}]
+  - name: one late scan on a busy day is fine
+    interval: 1m
+    input_series:
+      - {series: 'triage_promise_total{kept="no",pod="a"}', values: '0x100 1x300'}
+      - {series: 'triage_promise_total{kept="yes",pod="a"}', values: '0+5x400'}
+    alert_rule_test:
+      - {eval_time: 102m, alertname: PromiseBreakingFast, exp_alerts: []}
+      - {eval_time: 150m, alertname: PromiseBreakingSlowly, exp_alerts: []}
+  - name: a stuck queue pages even though no scan has failed
+    interval: 1m
+    input_series:
+      - {series: 'triage_oldest_unfinished_seconds{pod="a"}', values: '0+60x30'}
+    alert_rule_test:
+      - {eval_time: 9m, alertname: QueueStuck, exp_alerts: []}
+      - eval_time: 13m
+        alertname: QueueStuck
+        exp_alerts: [{exp_labels: {severity: page}, exp_annotations: {summary: "The oldest scan has waited 13m 0s", runbook: "docs/runbook.md#the-queue-is-stuck"}}]
+  - name: a database outage is told apart from a web outage
+    interval: 1m
+    input_series:
+      - {series: 'up{job="web",pod="a"}', values: '1x10 0x10'}
+      - {series: 'triage_queue{state="queued",pod="a"}', values: '0x3 stale'}
+    alert_rule_test:
+      - {eval_time: 3m, alertname: DatabaseUnreachable, exp_alerts: []}
+      - eval_time: 8m
+        alertname: DatabaseUnreachable
+        exp_alerts: [{exp_labels: {severity: page, state: queued}, exp_annotations: {summary: "The web pods can't reach the database", runbook: "docs/runbook.md#the-database-is-unreachable"}}]
+      - {eval_time: 8m, alertname: WebDown, exp_alerts: []}
+      - eval_time: 14m
+        alertname: WebDown
+        exp_alerts: [{exp_labels: {severity: page}, exp_annotations: {summary: "No web pod is answering", runbook: "docs/runbook.md#the-website-is-down"}}]
